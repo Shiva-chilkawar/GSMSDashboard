@@ -261,7 +261,7 @@ export default function App() {
           <div className="relative flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl border border-white/30 bg-white/15"><Icon name="logo" size={25} /></span><div><p className="text-xl font-bold tracking-wide">GSMS</p><p className="text-sm text-[#f3ebff]">Store management</p></div></div>
         </div>
         <div className="p-6 sm:p-8">
-          <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : 'Log in to GSMS'}</h1>
+          <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : 'Log in\u00a0\u00a0'}</h1>
           {recovering && <p className="mt-2 text-sm leading-relaxed text-muted">Enter your email address or phone number to preview password recovery.</p>}
           {recovering ? <form key="recovery" className="mt-5 grid gap-3" onSubmit={recoverPassword}>
             <Field label="Email address or phone number"><input className={field} name="contact" required autoCapitalize="none" spellCheck={false} placeholder="Email or phone number" aria-invalid={recoveryFeedback === 'invalid' || undefined} aria-describedby={recoveryFeedback ? 'recovery-feedback' : undefined} onChange={() => setRecoveryFeedback(null)} /></Field>
