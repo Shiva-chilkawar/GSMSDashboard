@@ -172,6 +172,8 @@ export default function App() {
   const [theme, setTheme] = useState('light')
   const [profile, setProfile] = useState({ name: 'Alex Morgan', email: 'alex@example.com' })
   const [signedOut, setSignedOut] = useState(true)
+  const [recovering, setRecovering] = useState(false)
+  const [recoveryFeedback, setRecoveryFeedback] = useState<'invalid' | 'preview' | null>(null)
   const [modal, setModal] = useState<Modal | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
@@ -180,6 +182,7 @@ export default function App() {
   const trigger = useRef<HTMLElement | null>(null)
   const mobileToggle = useRef<HTMLButtonElement>(null)
   const loginButton = useRef<HTMLButtonElement>(null)
+  const authHeading = useRef<HTMLHeadingElement>(null)
   const workspace = useRef<HTMLElement>(null)
   const dark = theme === 'dark'
   const toggleTheme = () => setTheme(current => current === 'dark' ? 'light' : 'dark')
@@ -201,6 +204,13 @@ export default function App() {
   const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
   const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMobileNav(false); setMessage('') }
+  function recoverPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const contact = String(new FormData(event.currentTarget).get('contact') ?? '').trim()
+    const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contact)
+    const validPhone = /^\+?[\d ().-]+$/.test(contact) && /^\d{7,15}$/.test(contact.replace(/\D/g, ''))
+    setRecoveryFeedback(validEmail || validPhone ? 'preview' : 'invalid')
+  }
   const open = (next: Modal, returnTo?: HTMLElement | null) => {
     if (!dialog.current?.open) trigger.current = returnTo ?? document.activeElement as HTMLElement
     setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
@@ -250,7 +260,22 @@ export default function App() {
           <HeroArt />
           <div className="relative flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl border border-white/30 bg-white/15"><Icon name="logo" size={25} /></span><div><p className="text-xl font-bold tracking-wide">GSMS</p><p className="text-sm text-[#f3ebff]">Store management</p></div></div>
         </div>
-        <div className="p-6 sm:p-8"><h1 className="text-[28px] font-bold tracking-tight">Log in to GSMS</h1><p className="mt-2 text-sm leading-relaxed text-muted">Open the demo workspace to manage sales, inventory, and more. No password needed.</p><button ref={loginButton} className={`${primary} mt-6 w-full`} onClick={() => { navigate('Overview'); setSignedOut(false) }}>Log in <Icon name="arrow" size={18} /></button></div>
+        <div className="p-6 sm:p-8">
+          <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : 'Log in to GSMS'}</h1>
+          <p className="mt-2 text-sm leading-relaxed text-muted">{recovering ? 'Enter your email address or phone number to preview password recovery.' : 'This is a demo. Use sample details or leave the fields blank to continue.'}</p>
+          {recovering ? <form key="recovery" className="mt-5 grid gap-3" onSubmit={recoverPassword}>
+            <Field label="Email address or phone number"><input className={field} name="contact" required autoCapitalize="none" spellCheck={false} placeholder="Email or phone number" aria-invalid={recoveryFeedback === 'invalid' || undefined} aria-describedby={recoveryFeedback ? 'recovery-feedback' : undefined} onChange={() => setRecoveryFeedback(null)} /></Field>
+            {recoveryFeedback === 'invalid' && <p id="recovery-feedback" role="alert" className="text-sm font-semibold text-brand">Enter a valid email address or phone number.</p>}
+            {recoveryFeedback === 'preview' && <p id="recovery-feedback" role="status" className="rounded-lg border border-line bg-soft px-3 py-2 text-sm text-muted">Recovery is a preview only. No email or text message was sent.</p>}
+            <button className={`${primary} mt-1 w-full`} type="submit">Continue <Icon name="arrow" size={18} /></button>
+            <button className={`${link} justify-self-center`} type="button" onClick={() => { setRecovering(false); setRecoveryFeedback(null); authHeading.current?.focus() }}>Back to login</button>
+          </form> : <form key="login" className="mt-5 grid gap-3" onSubmit={event => { event.preventDefault(); navigate('Overview'); setSignedOut(false) }}>
+            <Field label="Email, phone number, or user ID"><input className={field} name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter email, phone number, or user ID" /></Field>
+            <Field label="Password"><input className={field} name="password" type="password" autoComplete="current-password" placeholder="Enter password" /></Field>
+            <button className={`${link} justify-self-end`} type="button" onClick={() => { setRecovering(true); authHeading.current?.focus() }}>Forgot password?</button>
+            <button ref={loginButton} className={`${primary} w-full`} type="submit">Log in <Icon name="arrow" size={18} /></button>
+          </form>}
+        </div>
       </div>
     </main> : <>
       <header className="sticky top-0 z-40 flex h-[72px] items-center border-b border-line bg-surface">
