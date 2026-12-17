@@ -1,3 +1,306 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import type { FormEvent, ReactNode } from 'react'
+
+const paths = {
+  logo: 'M4 7.5 12 3l8 4.5-8 4.5-8-4.5ZM4 12l8 4.5 8-4.5M4 16.5l8 4.5 8-4.5',
+  overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  sales: 'M3 4h2l2.5 11h11l2-8H6M9 20h.01M18 20h.01',
+  inventory: 'M3 7l9-4 9 4v10l-9 4-9-4V7Zm0 0 9 4 9-4m-9 4v10M7.5 5l9 4v4',
+  finance: 'M19 8V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2V6m18 6h-5a2 2 0 0 0 0 4h5m-5-2h.01',
+  employees: 'M16 21v-2a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4v2M9.5 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM21 21v-2a4 4 0 0 0-3-3.9M17 3.2a4 4 0 0 1 0 7.6',
+  settings: 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7ZM10 2h4l.7 2.5 2 .9L19 4l2 3-1.7 2 .3 2.2L22 13l-1.5 3.5-2.6-.2-1.6 1.5-.3 2.7-4 1-1.4-2.2-2.2-.5-2.1 1.5L3.5 17l1.3-2.2-.5-2.2L2 11l1-4 2.6-.1L7.3 5l.1-2 2.6-1Z',
+  chevron: 'm9 18 6-6-6-6',
+  down: 'm6 9 6 6 6-6',
+  plus: 'M12 5v14M5 12h14',
+  calendar: 'M8 3v4m8-4v4M4 10h16M6 5h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+  arrow: 'M4 12h15m-6-6 6 6-6 6',
+  trend: 'm3 17 6-6 4 4 7-8m-5 0h5v5',
+  dollar: 'M12 2v20m5-16H9a3 3 0 0 0 0 6h6a3 3 0 0 1 0 6H6',
+  receipt: 'M5 3l2 2 2-2 3 2 3-2 2 2 2-2v18l-2-2-2 2-3-2-3 2-2-2-2 2V3Zm4 6h6m-6 4h6',
+  alert: 'M10.3 4.3 2.8 18a1.5 1.5 0 0 0 1.3 2.2h15.8a1.5 1.5 0 0 0 1.3-2.2L13.7 4.3a2 2 0 0 0-3.4 0ZM12 9v4m0 3.5h.01',
+  close: 'm6 6 12 12M18 6 6 18',
+  menu: 'M4 6h16M4 12h16M4 18h16',
+  lock: 'M6 10h12a1 1 0 0 1 1 1v9H5v-9a1 1 0 0 1 1-1Zm2 0V7a4 4 0 1 1 8 0v3m-4 4v2',
+  sun: 'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5m-7 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z',
+  exit: 'M10 17l5-5-5-5m-7 5h12M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7',
+  check: 'm5 12 4 4L19 6',
+}
+type IconName = keyof typeof paths
+function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" className="shrink-0"><path d={paths[name]} /></svg>
+}
+
+const pages = [
+  { name: 'Overview', icon: 'overview', description: 'Track sales, stock, and store performance at a glance.' },
+  { name: 'Sales', icon: 'sales', description: 'Record transactions and track your weekly sales.' },
+  { name: 'Inventory', icon: 'inventory', description: 'Monitor stock levels and add products to your catalog.' },
+  { name: 'Finance', icon: 'finance', description: 'Track your store income and expenses in one place.' },
+  { name: 'Employees', icon: 'employees', description: 'View your team and keep track of new hires.' },
+] as const
+type Page = typeof pages[number]['name']
+type Section = Exclude<Page, 'Overview'>
+type Product = { id: string; name: string; category: string; quantity: number; minimum: number; price: number; date: string }
+type Sale = { id: string; product: string; quantity: number; amount: number; date: string }
+type Entry = { id: string; name: string; type: string; amount: number; date: string }
+type Employee = { id: string; name: string; role: string; date: string }
+type Modal = Section | 'Settings' | 'Profile' | 'Password' | 'Logout'
+const actions: Record<Section, string> = { Sales: 'New sale', Inventory: 'Add product', Finance: 'Add entry', Employees: 'Add employee' }
+const colors = ['bg-[#eee9ff] text-[#6043ba]', 'bg-[#e3f6f0] text-[#19715a]', 'bg-[#fff0de] text-[#9a561a]', 'bg-[#e8eeff] text-[#3c56ab]']
+const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
+const fmtMoney = (amount: number) => money.format(amount)
+const sum = (rows: Sale[]) => rows.reduce((total, row) => total + row.amount, 0)
+function dateKey(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+function dateAgo(days = 0) {
+  const date = new Date()
+  date.setDate(date.getDate() - days)
+  return date
+}
+const displayDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const todayKey = () => dateKey(dateAgo())
+const dayKey = (n: number) => dateKey(dateAgo(n))
+const seedProducts = (): Product[] => [
+  { id: 'P-101', name: 'Oat Milk 1L', category: 'Beverages', quantity: 4, minimum: 10, price: 4.5, date: dayKey(0) },
+  { id: 'P-102', name: 'Organic Eggs', category: 'Dairy & eggs', quantity: 6, minimum: 12, price: 6, date: dayKey(2) },
+  { id: 'P-103', name: 'Whole Wheat Bread', category: 'Bakery', quantity: 8, minimum: 15, price: 4.75, date: dayKey(4) },
+  { id: 'P-104', name: 'Arabica Coffee', category: 'Pantry', quantity: 36, minimum: 12, price: 16, date: dayKey(5) },
+  { id: 'P-105', name: 'Olive Oil', category: 'Pantry', quantity: 28, minimum: 10, price: 12, date: dayKey(8) },
+]
+const seedSales = (): Sale[] => {
+  const products = seedProducts()
+  return [1248, 1560, 1080, 1380, 900, 1056, 744, 720, 792, 648, 860, 820, 718, 680].flatMap((amount, day) =>
+    [0.5, 1 / 3, 1 / 6].map((share, i) => {
+      const product = products[(day + i + 3) % products.length]
+      const subtotal = Math.round(amount * share * 100) / 100
+      return { id: `S-${1042 - day * 3 - i}`, product: product.name, quantity: Math.max(1, Math.round(subtotal / product.price)), amount: subtotal, date: dayKey(day) }
+    }))
+}
+const seedEntries = (): Entry[] => [
+  { id: 'F-201', name: 'Supplier delivery', type: 'Expense', amount: 340, date: dayKey(0) },
+  { id: 'F-202', name: 'Bulk order deposit', type: 'Income', amount: 520, date: dayKey(2) },
+  { id: 'F-203', name: 'Store supplies', type: 'Expense', amount: 125, date: dayKey(3) },
+]
+const seedEmployees = (): Employee[] => [
+  { id: 'E-001', name: 'Alex Morgan', role: 'Store Manager', date: dayKey(60) },
+  { id: 'E-002', name: 'Jamie Chen', role: 'Cashier', date: dayKey(3) },
+  { id: 'E-003', name: 'Sam Rivera', role: 'Stock Associate', date: dayKey(5) },
+]
+
+const panel = 'min-w-0 rounded-[18px] border border-line bg-surface shadow-[0_2px_4px_#24204005]'
+const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] bg-linear-to-r from-[#6943d3] to-[#784ade] px-4 py-2 text-sm font-semibold text-white shadow-[0_3px_8px_#5d37bb33] hover:from-[#5933be] hover:to-[#6236c9]'
+const secondary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-[10px] border border-line bg-surface px-3.5 py-2 text-sm font-semibold text-ink hover:bg-soft'
+const link = 'inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-md px-1 text-sm font-semibold text-brand hover:underline'
+const field = 'min-h-11 w-full rounded-[9px] border border-line bg-canvas px-3 text-sm text-ink'
+
+function HeroArt() {
+  return <svg aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-0 h-full w-[58%] opacity-65 max-sm:w-full max-sm:opacity-30" viewBox="0 0 650 170" fill="none" preserveAspectRatio="xMaxYMid slice">
+    <defs><linearGradient id="ribbons" x1="200" y1="180" x2="540" y2="5" gradientUnits="userSpaceOnUse"><stop stopColor="#C8B2FF" stopOpacity="0" /><stop offset=".6" stopColor="#D1BDFF" stopOpacity=".55" /><stop offset="1" stopColor="#F2DEFF" stopOpacity=".4" /></linearGradient></defs>
+    <g stroke="url(#ribbons)">{Array.from({ length: 19 }, (_, i) => <path key={i} d={`M${63 + i * 13} 185C${280 + i * 8} 174 ${275 + i * 10} ${-85 + i * 9} 489 ${-23 + i * 5}S${603 + i * 5} ${142 + i * 5} 695 ${112 + i * 7}`} />)}</g>
+    <path d="M517 40c0 9-4 12-12 12 8 0 12 4 12 12 0-8 4-12 12-12-8 0-12-3-12-12ZM432 94c0 5-3 8-8 8 5 0 8 3 8 8 0-5 3-8 8-8-5 0-8-3-8-8ZM585 112c0 5-2 7-7 7 5 0 7 2 7 7 0-5 2-7 7-7-5 0-7-2-7-7Z" fill="#decfff" />
+  </svg>
+}
+
+function Metric({ title, value, note, icon, tone }: { title: string; value: string; note: ReactNode; icon: IconName; tone: number }) {
+  return <article className={`${panel} p-[18px]`}>
+    <div className="flex items-center gap-3"><span className={`grid size-10 shrink-0 place-items-center rounded-[10px] ${colors[tone]}`}><Icon name={icon} size={19} /></span><h3 className="text-sm font-semibold text-muted">{title}</h3></div>
+    <p className="mt-3 text-[27px] leading-8 font-bold tracking-[-.04em] tabular-nums">{value}</p>
+    <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-sm text-muted">{note}</div>
+  </article>
+}
+
+function Chart({ sales, days, setDays }: { sales: Sale[]; days: number; setDays: (n: number) => void }) {
+  const [selected, setSelected] = useState('')
+  const data = Array.from({ length: days }, (_, i) => {
+    const date = dateAgo(days - 1 - i), key = dateKey(date)
+    return { key, label: date.toLocaleDateString('en-US', { weekday: 'short' }), value: sum(sales.filter(s => s.date === key)) }
+  })
+  const active = data.find(d => d.key === selected)
+  const peak = Math.max(...data.map(d => d.value))
+  const max = Math.max(400, Math.ceil(peak / 400) * 400)
+  const axis = (n: number) => n >= 1000 ? `$${+(n / 1000).toFixed(2)}k` : `$${Math.round(n)}`
+  return <section className={`${panel} p-5 sm:px-[22px]`} aria-label="Sales performance">
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <div><h2 className="text-lg font-bold tracking-[-.02em]">Sales performance</h2><p className="mt-0.5 text-sm text-muted">{active ? `${displayDate(active.key)} · ${fmtMoney(active.value)}` : 'Revenue over time'}</p></div>
+      <label className={`${secondary} relative !px-0 !py-0`}><select className="min-h-11 appearance-none rounded-[10px] bg-transparent pr-8 pl-3" aria-label="Sales chart period" value={days} onChange={e => { setSelected(''); setDays(Number(e.target.value)) }}><option value={7}>Last 7 days</option><option value={14}>Last 14 days</option></select><span className="pointer-events-none absolute right-2.5"><Icon name="down" size={14} /></span></label>
+    </div>
+    <div className="mt-3 overflow-x-auto px-1 pt-2 pb-6">
+    <div className="grid grid-cols-[minmax(35px,auto)_1fr] gap-x-2 sm:gap-x-3" style={{ minWidth: days === 14 ? 676 : 352 }}>
+      <div className="flex h-[156px] translate-y-[-7px] flex-col justify-between text-right text-xs text-muted tabular-nums">{[1, .75, .5, .25, 0].map(f => <span key={f}>{axis(max * f)}</span>)}</div>
+      <div className="relative h-[145px]">
+        <div aria-hidden="true" className="absolute inset-0 flex flex-col justify-between">{data.slice(0, 5).map(d => <span key={d.key} className="border-t border-dashed border-line last:border-solid" />)}</div>
+        <div className="absolute inset-0 grid" style={{ gridTemplateColumns: `repeat(${days}, minmax(0, 1fr))` }}>
+          {data.map((day, i) => <div key={day.key} className="relative min-w-0">
+            <button type="button" aria-pressed={day.key === selected} aria-label={`${displayDate(day.key)}: ${fmtMoney(day.value)}`} onClick={() => setSelected(day.key === selected ? '' : day.key)} className="group absolute inset-y-0 left-1/2 flex w-full min-w-[44px] -translate-x-1/2 items-end justify-center rounded-md focus-visible:z-10">
+              <span title={`${day.label}: ${fmtMoney(day.value)}`} className={`block w-[70%] max-w-[44px] rounded-t-[5px] transition-colors ${day.key === selected || (!active && day.value === peak) ? 'bg-linear-to-t from-[#7444de] to-[#936af1]' : 'bg-[#cbb8fb] group-hover:bg-[#ad90f7]'}`} style={{ height: `${day.value / max * 100}%`, minHeight: 2 }} />
+            </button>
+            {(days === 7 || i % 2 === 1) && <span className="pointer-events-none absolute top-[calc(100%+8px)] left-1/2 -translate-x-1/2 text-xs font-medium text-muted">{day.label}</span>}
+          </div>)}
+        </div>
+      </div>
+    </div>
+    </div>
+    <div className="flex items-center gap-2 text-sm text-muted"><span className="size-2.5 rounded-full bg-[#8558e5]" />Sales revenue</div>
+  </section>
+}
+
+function RecordTable({ headers, rows, title, subtitle, action }: { headers: string[]; rows: ReactNode[][]; title: string; subtitle: string; action?: ReactNode }) {
+  return <section className={`${panel} overflow-hidden`}>
+    <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-[22px]"><div><h2 className="text-lg font-bold tracking-[-.02em]">{title}</h2><p className="mt-0.5 text-sm text-muted">{subtitle}</p></div>{action}</div>
+    {rows.length ? <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}><table className="w-full min-w-[550px] border-collapse whitespace-nowrap text-left text-sm">
+      <thead className="border-y border-line bg-soft text-muted"><tr>{headers.map(h => <th key={h} scope="col" className="px-5 py-3 font-semibold sm:px-[22px]">{h}</th>)}</tr></thead>
+      <tbody>{rows.map(row => <tr key={String(row[0])} className="border-b border-line last:border-0 hover:bg-soft">{row.map((value, i) => <td key={headers[i]} className={`px-5 py-[13px] sm:px-[22px] ${i === 0 ? 'font-semibold text-ink' : 'text-muted'}`}>{value}</td>)}</tr>)}</tbody>
+    </table></div> : <p className="border-t border-line p-6 text-sm text-muted">No records for this period.</p>}
+  </section>
+}
+function Badge({ children, warning = false }: { children: ReactNode; warning?: boolean }) {
+  return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${warning ? 'bg-[#fff0de] text-[#894811]' : 'bg-[#e3f6f0] text-[#16644d]'}`}><span className="size-1.5 rounded-full bg-current" />{children}</span>
+}
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return <label className="grid gap-1.5 text-sm font-semibold">{label}{children}</label>
+}
+
 export default function App() {
-  return <div className="min-h-screen flex items-center justify-center"></div>
+  const [page, setPage] = useState<Page>('Overview')
+  const [products, setProducts] = useState(seedProducts)
+  const [sales, setSales] = useState(seedSales)
+  const [entries, setEntries] = useState(seedEntries)
+  const [employees, setEmployees] = useState(seedEmployees)
+  const [days, setDays] = useState(7)
+  const [weeklyOnly, setWeeklyOnly] = useState(false)
+  const [mobileNav, setMobileNav] = useState(false)
+  const [theme, setTheme] = useState('light')
+  const [profile, setProfile] = useState({ name: 'Alex Morgan', email: 'alex@example.com' })
+  const [signedOut, setSignedOut] = useState(false)
+  const [modal, setModal] = useState<Modal | null>(null)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [selectedProduct, setSelectedProduct] = useState('')
+  const dialog = useRef<HTMLDialogElement>(null)
+  const trigger = useRef<HTMLElement | null>(null)
+  const mobileToggle = useRef<HTMLButtonElement>(null)
+  const resume = useRef<HTMLButtonElement>(null)
+  useLayoutEffect(() => {
+    if (!modal || !dialog.current) return
+    if (!dialog.current.open) dialog.current.showModal()
+    dialog.current.querySelector<HTMLElement>('form input, form select, button')?.focus()
+  }, [modal])
+  const today = todayKey()
+  const low = products.filter(p => p.quantity <= p.minimum)
+  const todaySales = sales.filter(s => s.date === today)
+  const yesterdayTotal = sum(sales.filter(s => s.date === dayKey(1)))
+  const change = yesterdayTotal ? Math.round((sum(todaySales) / yesterdayTotal - 1) * 100) : null
+  const weekStart = dayKey(6)
+  const inWeek = (date: string) => date >= weekStart && date <= today
+  const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
+  const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
+  const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMobileNav(false); setMessage('') }
+  const open = (next: Modal, returnTo?: HTMLElement | null) => {
+    if (!dialog.current?.open) trigger.current = returnTo ?? document.activeElement as HTMLElement
+    setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
+  }
+  const close = () => dialog.current?.close()
+  const notify = (text: string) => { setMessage(text); close() }
+  const saleProduct = products.find(p => p.id === selectedProduct)
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const data = new FormData(event.currentTarget)
+    const text = (key: string) => String(data.get(key) ?? '').trim()
+    const num = (key: string) => Number(data.get(key))
+    const id = Date.now().toString(36).slice(-6).toUpperCase()
+    const date = text('date')
+    if (modal === 'Sales') {
+      const quantity = num('quantity')
+      if (!saleProduct || quantity < 1 || quantity > saleProduct.quantity) { setError('The sale quantity exceeds available stock.'); return }
+      setSales(prev => [{ id: `S-${id}`, date, product: saleProduct.name, quantity, amount: Math.round(saleProduct.price * quantity * 100) / 100 }, ...prev])
+      setProducts(prev => prev.map(p => p.id === saleProduct.id ? { ...p, quantity: p.quantity - quantity } : p))
+      notify('Sale recorded and inventory updated.')
+    } else if (modal === 'Inventory') {
+      if (!text('name') || !text('category')) { setError('Enter a product name and category.'); return }
+      setProducts(prev => [{ id: `P-${id}`, date, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') }, ...prev])
+      notify('Product added to inventory.')
+    } else if (modal === 'Finance') {
+      if (!text('name')) { setError('Enter an entry description.'); return }
+      setEntries(prev => [{ id: `F-${id}`, date, name: text('name'), type: text('type'), amount: num('amount') }, ...prev])
+      notify('Finance entry added.')
+    } else if (modal === 'Employees') {
+      if (!text('name') || !text('role')) { setError('Enter an employee name and role.'); return }
+      setEmployees(prev => [{ id: `E-${id}`, date, name: text('name'), role: text('role') }, ...prev])
+      notify('Employee added.')
+    } else if (modal === 'Profile') {
+      if (!text('name')) { setError('Enter a display name.'); return }
+      setProfile({ name: text('name'), email: text('email') })
+      notify('Profile updated for this session.')
+    }
+  }
+  const salesTable = (records: Sale[], overview = false) => <RecordTable headers={['Sale ID', 'Product', 'Date', 'Quantity', 'Amount', 'Status']} rows={records.map(s => [s.id, s.product, displayDate(s.date), s.quantity, fmtMoney(s.amount), <Badge>Completed</Badge>])} title={overview ? 'Recent sales' : 'Sales transactions'} subtitle={overview ? 'The latest transactions from your store.' : 'Completed sales and transaction details.'} action={overview ? <button className={link} onClick={() => navigate('Sales')}>View all sales <Icon name="arrow" size={16} /></button> : undefined} />
+  const current = pages.find(item => item.name === page)!
+  const dateField = (label = 'Date') => <Field label={label}><input className={field} type="date" name="date" required defaultValue={today} /></Field>
+
+  return <div data-theme={theme} className="min-h-screen bg-canvas font-sans text-ink">
+    {signedOut ? <main className="grid min-h-screen place-items-center p-6"><div className={`${panel} w-full max-w-sm p-8`}><div className="mb-5 grid size-11 place-items-center rounded-xl bg-[#7047d7] text-white"><Icon name="logo" /></div><h1 className="text-2xl font-bold">You’re signed out</h1><p className="mt-2 text-sm text-muted">This is a demo workspace. Resume to return to your current session.</p><button ref={resume} className={`${primary} mt-5`} onClick={() => setSignedOut(false)}>Resume demo</button></div></main> : <>
+      <header className="sticky top-0 z-40 flex h-[72px] items-center border-b border-line bg-surface">
+        <div className="flex h-full shrink-0 items-center gap-2 bg-[#201a36] px-3 text-white lg:w-[226px] lg:gap-3 lg:px-[23px]"><button ref={mobileToggle} className="grid size-11 place-items-center rounded-lg hover:bg-white/10 lg:hidden" aria-label="Toggle navigation" aria-expanded={mobileNav} aria-controls="sidebar" onClick={() => setMobileNav(!mobileNav)}><Icon name={mobileNav ? 'close' : 'menu'} /></button><button className="flex min-h-11 items-center gap-2.5 rounded-lg" aria-label="GSMS overview" onClick={() => navigate('Overview')}><span className="grid size-9 place-items-center rounded-[10px] bg-linear-to-br from-[#a17af8] to-[#6c45d1] text-white"><Icon name="logo" size={23} /></span><span className="text-xl font-bold tracking-[.02em]">GSMS</span></button></div>
+        <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 sm:px-6 lg:px-8"><div className="flex min-w-0 items-center gap-2 truncate text-sm text-muted"><span className="hidden sm:inline">Workspace</span><span className="hidden sm:inline"><Icon name="chevron" size={14} /></span><span className="truncate font-semibold text-ink">{page}</span></div><button onClick={() => open('Settings')} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-1.5 hover:bg-soft" aria-label="Open profile and settings" aria-haspopup="dialog"><span className="grid size-9 place-items-center rounded-full bg-[#eee7ff] text-sm font-bold text-[#6341b5]">{initials}</span><span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{profile.name}</span><span className="text-muted"><Icon name="down" size={15} /></span></button></div>
+      </header>
+      {mobileNav && <button className="fixed inset-x-0 top-[72px] bottom-0 z-20 bg-black/35 lg:hidden" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
+      <aside id="sidebar" className={`${mobileNav ? 'flex' : 'hidden'} fixed top-[72px] bottom-0 left-0 z-30 w-[226px] flex-col overflow-y-auto bg-linear-to-b from-[#201a36] to-[#2b2044] px-4 pt-6 pb-4 text-[#e2d9f1] lg:flex`}>
+        <p className="px-3 pb-3 text-sm font-semibold tracking-[.12em] text-[#c2b5d7]">WORKSPACE</p>
+        <nav aria-label="Workspace" className="grid gap-1.5">{pages.map(item => <button key={item.name} aria-current={page === item.name ? 'page' : undefined} onClick={() => navigate(item.name)} className={`flex min-h-11 items-center gap-3 rounded-[9px] px-3 text-left text-sm font-semibold ${page === item.name ? 'bg-linear-to-r from-[#754bd4] to-[#6440b8] text-white shadow-[0_3px_10px_#100b2555]' : 'hover:bg-white/10 hover:text-white'}`}><Icon name={item.icon} size={19} />{item.name}</button>)}</nav>
+        <div className="mt-auto border-t border-[#514362] pt-3"><button onClick={() => { open('Settings', mobileNav ? mobileToggle.current : null); setMobileNav(false) }} aria-haspopup="dialog" className="flex min-h-11 w-full items-center gap-3 rounded-[9px] px-3 text-sm font-semibold hover:bg-white/10"><Icon name="settings" size={19} />Settings</button><p className="mt-2 px-3 text-sm text-[#c2b5d7]">Store management</p></div>
+      </aside>
+      <main className="lg:ml-[226px]">
+        <div className="mx-auto max-w-[1510px] px-4 pt-6 pb-10 sm:px-6 lg:px-8">
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-[32px] leading-[1.15] font-bold tracking-[-.043em]">{page}</h1><p className="mt-1.5 text-sm text-muted sm:text-[15px]">{current.description}</p></div><div className="flex flex-wrap items-center gap-2.5">{page === 'Overview' ? <span className={secondary}><Icon name="calendar" size={17} />{dateAgo().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span> : <button className={secondary} aria-pressed={weeklyOnly} onClick={() => setWeeklyOnly(!weeklyOnly)}><Icon name="calendar" size={17} />{weeklyOnly ? 'Last 7 days' : 'All dates'}<Icon name="down" size={14} /></button>}{page === 'Overview' && <button className={primary} onClick={() => open('Sales')}><Icon name="plus" size={18} />New sale</button>}</div></div>
+          {message && <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-brand"><span className="flex items-center gap-2"><Icon name="check" size={17} />{message}</span><button className="grid size-11 place-items-center rounded-lg hover:bg-soft" aria-label="Dismiss message" onClick={() => setMessage('')}><Icon name="close" size={17} /></button></div>}
+          {page === 'Overview' ? <div className="grid gap-5">
+            <section className="relative isolate flex min-h-[142px] items-center overflow-hidden rounded-[18px] bg-linear-to-r from-[#482a98] via-[#653ac3] to-[#7344ce] px-5 py-5 text-white shadow-[0_4px_14px_#4e2ca826] sm:px-7">
+              <HeroArt /><div className="relative"><p className="flex items-center gap-2 text-sm font-semibold tracking-[.09em] text-[#efe5ff]"><span className="size-1.5 rounded-full bg-[#d9c3ff]" />STORE SNAPSHOT</p><h2 className="mt-2 text-[26px] leading-tight font-bold tracking-[-.035em] sm:text-[30px]">Welcome back, {profile.name.split(' ')[0]}.</h2><p className="mt-1.5 text-sm text-[#f3ebff]">Here’s what’s happening in your store today.</p></div>
+            </section>
+            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4 xl:gap-4">
+              <Metric title="Daily sales" value={fmtMoney(sum(todaySales))} icon="dollar" tone={0} note={change === null ? 'No sales yesterday' : <><span className="inline-flex items-center gap-1 font-semibold text-brand">{change >= 0 ? <Icon name="trend" size={15} /> : null}{change > 0 ? '+' : ''}{change}%</span> vs. yesterday</>} />
+              <Metric title="Transactions" value={String(todaySales.length)} icon="receipt" tone={1} note="Completed today" />
+              <Metric title="Low stock items" value={String(low.length)} icon="alert" tone={2} note={low.length ? 'Need restocking' : 'Stock levels are healthy'} />
+              <Metric title="Weekly revenue" value={fmtMoney(sum(sales.filter(s => inWeek(s.date))))} icon="trend" tone={3} note="Sales in the last 7 days" />
+            </div>
+            <div className="grid gap-5 xl:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)]">
+              <Chart sales={sales} days={days} setDays={setDays} />
+              <section className={`${panel} flex flex-col p-5 sm:px-[22px]`}>
+                <div className="flex items-start justify-between gap-2"><div><h2 className="text-lg font-bold tracking-[-.02em]">Low stock alerts</h2><p className="mt-0.5 text-sm text-muted">Products that need your attention</p></div><span className="grid min-h-7 min-w-7 shrink-0 place-items-center rounded-full bg-[#fff0de] px-1 text-xs font-bold text-[#894811]">{low.length}</span></div>
+                <div className="mt-2 divide-y divide-line">{low.slice(0, 3).map((p, i) => <div key={p.id} className="flex items-center gap-2.5 py-2.5"><span className={`grid size-9 shrink-0 place-items-center rounded-[9px] ${colors[[0, 2, 1][i]]}`}><Icon name="inventory" size={17} /></span><div className="min-w-0 flex-1"><p className="text-sm leading-5 font-semibold break-words">{p.name}</p><p className="text-sm leading-5 text-muted">{p.category}</p></div><span className="shrink-0 rounded-full bg-[#fff0de] px-2 py-1 text-xs font-semibold text-[#894811]">{p.quantity} left</span></div>)}{!low.length && <p className="py-3 text-sm text-muted">All products are above their stock thresholds.</p>}</div>
+                <div className="mt-auto border-t border-line pt-1"><button onClick={() => navigate('Inventory')} className={link}>View inventory <Icon name="arrow" size={16} /></button></div>
+              </section>
+            </div>
+            {salesTable(visible(sales).slice(0, 4), true)}
+          </div> : <div className="grid gap-5">
+            {page === 'Sales' && <><Chart sales={sales} days={days} setDays={setDays} />{salesTable(visible(sales))}</>}
+            {page === 'Inventory' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Products" value={String(products.length)} note="In your catalog" icon="inventory" tone={0} /><Metric title="Low stock items" value={String(low.length)} note="At or below the reorder level" icon="alert" tone={2} /></div><RecordTable title="Inventory records" subtitle="Current stock, pricing and reorder levels." headers={['Product ID', 'Product', 'Category', 'Added', 'Stock', 'Reorder level', 'Unit price', 'Status']} rows={visible(products).map(p => [p.id, p.name, p.category, displayDate(p.date), p.quantity, p.minimum, fmtMoney(p.price), <Badge warning={p.quantity <= p.minimum}>{p.quantity <= p.minimum ? 'Low stock' : 'In stock'}</Badge>])} /></>}
+            {page === 'Finance' && (() => {
+              const income = visible(entries).filter(e => e.type === 'Income').reduce((a, e) => a + e.amount, 0) + sum(visible(sales))
+              const expenses = visible(entries).filter(e => e.type === 'Expense').reduce((a, e) => a + e.amount, 0)
+              return <><div className="grid gap-4 sm:grid-cols-3"><Metric title="Income" value={fmtMoney(income)} note="Includes sales revenue" icon="trend" tone={1} /><Metric title="Expenses" value={fmtMoney(expenses)} note="Recorded expenses" icon="receipt" tone={2} /><Metric title="Net balance" value={fmtMoney(income - expenses)} note="Income minus expenses" icon="finance" tone={0} /></div><RecordTable title="Finance ledger" subtitle="Sales and manually recorded income and expenses." headers={['Entry ID', 'Description', 'Type', 'Date', 'Amount']} rows={visible([...entries, ...sales.map(s => ({ ...s, name: `Sale · ${s.product}`, type: 'Income' }))]).map(e => [e.id, e.name, <Badge warning={e.type === 'Expense'}>{e.type}</Badge>, displayDate(e.date), `${e.type === 'Expense' ? '−' : '+'}${fmtMoney(e.amount)}`])} /></>
+            })()}
+            {page === 'Employees' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Team members" value={String(employees.length)} note="Total employees" icon="employees" tone={0} /><Metric title="New hires" value={String(employees.filter(e => inWeek(e.date)).length)} note="Joined in the last 7 days" icon="calendar" tone={1} /></div><RecordTable title="Employee directory" subtitle="Team members, roles and start dates." headers={['Employee ID', 'Name', 'Role', 'Start date']} rows={visible(employees).map(e => [e.id, e.name, e.role, displayDate(e.date)])} /></>}
+            <div><button className={primary} onClick={() => open(page)}><Icon name="plus" size={18} />{actions[page]}</button></div>
+          </div>}
+        </div>
+      </main>
+    </>}
+    <dialog ref={dialog} aria-labelledby="modal-heading" onClose={() => { setModal(null); (signedOut ? resume.current : trigger.current)?.focus() }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[460px] overflow-auto rounded-[18px] border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-[#171125]/50 sm:p-6">
+      {modal && <><div className="mb-4 flex items-center justify-between gap-3"><h2 id="modal-heading" className="text-xl font-bold tracking-tight">{modal === 'Settings' ? 'Settings' : modal === 'Profile' ? 'Edit profile' : modal === 'Password' ? 'Password' : modal === 'Logout' ? 'Log out of the demo?' : actions[modal]}</h2><button className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft" aria-label="Close dialog" onClick={close}><Icon name="close" /></button></div>
+        {modal === 'Settings' ? <div className="grid gap-2"><p className="mb-1 text-sm text-muted">Preferences apply to this demo session.</p><Field label="Theme"><div className="relative"><select className={`${field} appearance-none pr-9`} value={theme} onChange={e => setTheme(e.target.value)}><option value="light">Light</option><option value="dark">Dark</option></select><span className="pointer-events-none absolute top-3 right-3 text-muted"><Icon name="sun" size={18} /></span></div></Field>{([['Profile', 'Edit profile', 'employees'], ['Password', 'Password', 'lock'], ['Logout', 'Log out', 'exit']] as const).map(([target, label, icon]) => <button key={target} onClick={() => open(target)} className={`${secondary} justify-start`}><Icon name={icon} size={18} />{label}<span className="ml-auto"><Icon name="chevron" size={15} /></span></button>)}</div>
+        : modal === 'Password' ? <div className="grid gap-4"><p className="text-sm text-muted">There is no account or password in this demo. Password changes require a connected sign-in system.</p><button className={secondary} onClick={() => open('Settings')}>Back to settings</button></div>
+        : modal === 'Logout' ? <div className="grid gap-4"><p className="text-sm text-muted">You’ll leave the demo workspace. Your changes are available until you reload or close this page.</p><div className="flex justify-end gap-2"><button className={secondary} onClick={() => open('Settings')}>Cancel</button><button className={primary} onClick={() => { setSignedOut(true); close() }}>Log out</button></div></div>
+        : <form key={modal} onSubmit={submit} className="grid gap-3">
+          {modal === 'Sales' && <><Field label="Product"><select className={field} required value={selectedProduct} onChange={e => setSelectedProduct(e.target.value)}>{products.some(p => p.quantity > 0) ? products.filter(p => p.quantity > 0).map(p => <option key={p.id} value={p.id}>{p.name} ({p.quantity} in stock)</option>) : <option value="">No products in stock</option>}</select></Field><Field label={saleProduct ? `Quantity · ${fmtMoney(saleProduct.price)} each` : 'Quantity'}><input className={field} name="quantity" type="number" min="1" max={saleProduct?.quantity} step="1" defaultValue="1" required /></Field>{dateField()}</>}
+          {modal === 'Inventory' && <><Field label="Product name"><input className={field} name="name" required maxLength={80} /></Field><Field label="Category"><input className={field} name="category" required maxLength={50} /></Field><div className="grid grid-cols-2 gap-3"><Field label="Stock quantity"><input className={field} name="quantity" type="number" min="0" step="1" required /></Field><Field label="Reorder level"><input className={field} name="minimum" type="number" min="0" step="1" required /></Field></div><Field label="Unit price ($)"><input className={field} name="price" type="number" min="0.01" step=".01" required /></Field>{dateField('Date added')}</>}
+          {modal === 'Finance' && <><Field label="Description"><input className={field} name="name" required maxLength={80} /></Field><Field label="Type"><select className={field} name="type"><option>Income</option><option>Expense</option></select></Field><Field label="Amount ($)"><input className={field} name="amount" type="number" min="0.01" step=".01" required /></Field>{dateField()}</>}
+          {modal === 'Employees' && <><Field label="Full name"><input className={field} name="name" required maxLength={80} /></Field><Field label="Role"><input className={field} name="role" required maxLength={50} /></Field>{dateField('Start date')}</>}
+          {modal === 'Profile' && <><Field label="Display name"><input className={field} name="name" defaultValue={profile.name} required maxLength={60} /></Field><Field label="Email"><input className={field} name="email" type="email" defaultValue={profile.email} required /></Field></>}
+          {error && <p role="alert" className="text-sm font-semibold text-brand">{error}</p>}
+          <div className="mt-2 flex justify-end gap-2"><button className={secondary} type="button" onClick={close}>Cancel</button><button className={`${primary} disabled:cursor-not-allowed disabled:opacity-60`} disabled={modal === 'Sales' && !saleProduct} type="submit">{modal === 'Sales' ? 'Record sale' : 'Save changes'}</button></div>
+        </form>}
+      </>}
+    </dialog>
+  </div>
 }

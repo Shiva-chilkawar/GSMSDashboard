@@ -1,6 +1,33 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700;750;800&display=swap');
 @import 'tailwindcss';
 
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --color-canvas: #f7f7fc;
+  --color-surface: #fff;
+  --color-soft: #f7f6fb;
+  --color-line: #e9e5f1;
+  --color-ink: #211a35;
+  --color-muted: #625b73;
+  --color-brand: #653ebc;
+}
+
 @layer base {
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --color-canvas: #171324;
+    --color-surface: #241e34;
+    --color-soft: #2e263f;
+    --color-line: #403650;
+    --color-ink: #f5efff;
+    --color-muted: #c4b8d6;
+    --color-brand: #cfb5ff;
+  }
+
+  button:not(:disabled), select {
+    cursor: pointer;
+  }
+
   html {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
