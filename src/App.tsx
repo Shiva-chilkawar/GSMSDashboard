@@ -168,7 +168,6 @@ export default function App() {
   const [employees, setEmployees] = useState(seedEmployees)
   const [days, setDays] = useState(7)
   const [weeklyOnly, setWeeklyOnly] = useState(false)
-  const [mobileNav, setMobileNav] = useState(false)
   const [theme, setTheme] = useState('light')
   const [profile, setProfile] = useState({ name: 'Alex Morgan', email: 'alex@example.com' })
   const [signedOut, setSignedOut] = useState(true)
@@ -180,7 +179,6 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
-  const mobileToggle = useRef<HTMLButtonElement>(null)
   const loginButton = useRef<HTMLButtonElement>(null)
   const authHeading = useRef<HTMLHeadingElement>(null)
   const workspace = useRef<HTMLElement>(null)
@@ -203,7 +201,7 @@ export default function App() {
   const inWeek = (date: string) => date >= weekStart && date <= today
   const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
-  const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMobileNav(false); setMessage('') }
+  const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMessage('') }
   function recoverPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const contact = String(new FormData(event.currentTarget).get('contact') ?? '').trim()
@@ -211,8 +209,8 @@ export default function App() {
     const validPhone = /^\+?[\d ().-]+$/.test(contact) && /^\d{7,15}$/.test(contact.replace(/\D/g, ''))
     setRecoveryFeedback(validEmail || validPhone ? 'preview' : 'invalid')
   }
-  const open = (next: Modal, returnTo?: HTMLElement | null) => {
-    if (!dialog.current?.open) trigger.current = returnTo ?? document.activeElement as HTMLElement
+  const open = (next: Modal) => {
+    if (!dialog.current?.open) trigger.current = document.activeElement as HTMLElement
     setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
   }
   const close = () => dialog.current?.close()
@@ -279,15 +277,14 @@ export default function App() {
       </div>
     </main> : <>
       <header className="sticky top-0 z-40 flex h-[72px] items-center border-b border-line bg-surface">
-        <div className="flex h-full shrink-0 items-center gap-2 bg-[#201a36] px-3 text-white lg:w-[226px] lg:gap-3 lg:px-[23px]"><button ref={mobileToggle} className="grid size-11 place-items-center rounded-lg hover:bg-white/10 lg:hidden" aria-label="Toggle navigation" aria-expanded={mobileNav} aria-controls="sidebar" onClick={() => setMobileNav(!mobileNav)}><Icon name={mobileNav ? 'close' : 'menu'} /></button><button className="flex min-h-11 items-center gap-2.5 rounded-lg" aria-label="GSMS overview" onClick={() => navigate('Overview')}><span className="grid size-9 place-items-center rounded-[10px] bg-linear-to-br from-[#a17af8] to-[#6c45d1] text-white"><Icon name="logo" size={23} /></span><span className="text-xl font-bold tracking-[.02em]">GSMS</span></button></div>
+        <div className="flex h-full shrink-0 items-center px-4 sm:px-6 lg:w-[226px] lg:bg-[#201a36] lg:px-[23px] lg:text-white"><button className="flex min-h-11 items-center gap-2.5 rounded-lg" aria-label="GSMS overview" onClick={() => navigate('Overview')}><span className="grid size-9 place-items-center rounded-[10px] bg-linear-to-br from-[#a17af8] to-[#6c45d1] text-white"><Icon name="logo" size={23} /></span><span className="text-xl font-bold tracking-[.02em]">GSMS</span></button></div>
         <div className="flex min-w-0 flex-1 items-center justify-between gap-2 px-3 sm:px-6 lg:px-8"><div className="flex min-w-0 items-center gap-2 truncate text-sm text-muted"><span className="hidden sm:inline"><Icon name="chevron" size={14} /></span><span className="hidden truncate font-semibold text-ink min-[420px]:inline">{page}</span></div><div className="flex shrink-0 items-center gap-1 sm:gap-2"><button type="button" onClick={toggleTheme} aria-label="Dark theme" aria-pressed={dark} title={dark ? 'Switch to light theme' : 'Switch to dark theme'} className={`grid size-11 place-items-center rounded-lg hover:bg-soft ${dark ? 'bg-soft text-brand' : 'text-muted'}`}><Icon name="sun" size={19} /></button><button onClick={() => open('Profile')} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg px-1.5 hover:bg-soft" aria-label="Edit profile" aria-haspopup="dialog"><span className="grid size-9 place-items-center rounded-full bg-[#eee7ff] text-sm font-bold text-[#6341b5]">{initials}</span><span className="hidden max-w-40 truncate text-sm font-semibold sm:inline">{profile.name}</span></button></div></div>
       </header>
-      {mobileNav && <button className="fixed inset-x-0 top-[72px] bottom-0 z-20 bg-black/35 lg:hidden" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-      <aside id="sidebar" className={`${mobileNav ? 'flex' : 'hidden'} fixed top-[72px] bottom-0 left-0 z-30 w-[226px] flex-col overflow-y-auto bg-linear-to-b from-[#201a36] to-[#2b2044] px-4 pt-6 pb-4 text-[#e2d9f1] lg:flex`}>
-        <p className="px-3 pb-3 text-sm font-semibold tracking-[.12em] text-[#c2b5d7]">WORKSPACE</p>
-        <nav aria-label="Workspace" className="grid gap-1.5">{pages.map(item => <button key={item.name} aria-current={page === item.name ? 'page' : undefined} onClick={() => navigate(item.name)} className={`flex min-h-11 items-center gap-3 rounded-[9px] px-3 text-left text-sm font-semibold ${page === item.name ? 'bg-linear-to-r from-[#754bd4] to-[#6440b8] text-white shadow-[0_3px_10px_#100b2555]' : 'hover:bg-white/10 hover:text-white'}`}><Icon name={item.icon} size={19} />{item.name}</button>)}</nav>
-        <div className="mt-auto border-t border-[#514362] pt-3"><button onClick={() => { open('Settings', mobileNav ? mobileToggle.current : null); setMobileNav(false) }} aria-haspopup="dialog" className="flex min-h-11 w-full items-center gap-3 rounded-[9px] px-3 text-sm font-semibold hover:bg-white/10"><Icon name="settings" size={19} />Settings</button></div>
-      </aside>
+      <nav aria-label="Workspace" className="sticky top-[72px] z-30 flex gap-1 overflow-x-auto bg-linear-to-b from-[#201a36] to-[#2b2044] px-2 py-2 text-[#e2d9f1] sm:gap-1.5 sm:px-6 lg:fixed lg:bottom-0 lg:left-0 lg:w-[226px] lg:flex-col lg:overflow-x-hidden lg:overflow-y-auto lg:px-4 lg:pt-6 lg:pb-4">
+        <p className="hidden px-3 pb-1.5 text-sm font-semibold tracking-[.12em] text-[#c2b5d7] lg:block">WORKSPACE</p>
+        {pages.map(item => <button key={item.name} title={item.name} aria-current={page === item.name ? 'page' : undefined} onClick={() => navigate(item.name)} className={`flex min-h-11 min-w-11 flex-1 items-center justify-center gap-2 rounded-[9px] text-sm font-semibold lg:flex-none lg:justify-start lg:gap-3 lg:px-3 ${page === item.name ? 'bg-linear-to-r from-[#754bd4] to-[#6440b8] text-white shadow-[0_3px_10px_#100b2555]' : 'hover:bg-white/10 hover:text-white'}`}><Icon name={item.icon} size={19} /><span className="sr-only md:not-sr-only">{item.name}</span></button>)}
+        <div className="flex min-w-11 flex-1 lg:mt-auto lg:flex-none lg:border-t lg:border-[#514362] lg:pt-3"><button title="Settings" onClick={() => open('Settings')} aria-haspopup="dialog" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-[9px] text-sm font-semibold hover:bg-white/10 lg:justify-start lg:gap-3 lg:px-3"><Icon name="settings" size={19} /><span className="sr-only md:not-sr-only">Settings</span></button></div>
+      </nav>
       <main ref={workspace} tabIndex={-1} aria-label="Store workspace" className="lg:ml-[226px]">
         <div className="mx-auto max-w-[1510px] px-4 pt-6 pb-10 sm:px-6 lg:px-8">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">{page !== 'Overview' && <div><h1 className="text-[32px] leading-[1.15] font-bold tracking-[-.043em]">{page}</h1><p className="mt-1.5 text-sm text-muted sm:text-[15px]">{current.description}</p></div>}<div className="flex flex-wrap items-center gap-2.5">{page === 'Overview' ? <span className={secondary}><Icon name="calendar" size={17} />{dateAgo().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span> : <button className={secondary} aria-pressed={weeklyOnly} onClick={() => setWeeklyOnly(!weeklyOnly)}><Icon name="calendar" size={17} />{weeklyOnly ? 'Last 7 days' : 'All dates'}<Icon name="down" size={14} /></button>}{page === 'Overview' ? <button className={primary} onClick={() => open('Sales')}><Icon name="plus" size={18} />New sale</button> : page !== 'Employees' && <button className={`${panel} inline-flex min-h-11 items-center gap-2 rounded-xl px-2.5 py-1.5 pr-3.5 text-sm font-semibold text-brand hover:bg-soft`} onClick={() => open(page)}><span className={`grid size-8 place-items-center rounded-lg ${colors[0]}`}><Icon name="plus" size={17} /></span>{actions[page]}</button>}</div></div>
