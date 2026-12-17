@@ -262,7 +262,7 @@ export default function App() {
         </div>
         <div className="p-6 sm:p-8">
           <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : 'Log in to GSMS'}</h1>
-          <p className="mt-2 text-sm leading-relaxed text-muted">{recovering ? 'Enter your email address or phone number to preview password recovery.' : 'This is a demo. Use sample details or leave the fields blank to continue.'}</p>
+          {recovering && <p className="mt-2 text-sm leading-relaxed text-muted">Enter your email address or phone number to preview password recovery.</p>}
           {recovering ? <form key="recovery" className="mt-5 grid gap-3" onSubmit={recoverPassword}>
             <Field label="Email address or phone number"><input className={field} name="contact" required autoCapitalize="none" spellCheck={false} placeholder="Email or phone number" aria-invalid={recoveryFeedback === 'invalid' || undefined} aria-describedby={recoveryFeedback ? 'recovery-feedback' : undefined} onChange={() => setRecoveryFeedback(null)} /></Field>
             {recoveryFeedback === 'invalid' && <p id="recovery-feedback" role="alert" className="text-sm font-semibold text-brand">Enter a valid email address or phone number.</p>}
