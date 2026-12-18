@@ -1,1 +1,10 @@
-{}
+{
+  "description": "Manage sales, inventory, finances, and employees in one dashboard with weekly reports, daily sales insights, and low-stock alerts for your business.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
