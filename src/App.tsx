@@ -172,6 +172,7 @@ export default function App() {
   const [profile, setProfile] = useState({ name: 'Alex Morgan', email: 'alex@example.com' })
   const [signedOut, setSignedOut] = useState(true)
   const [recovering, setRecovering] = useState(false)
+  const [creatingAccount, setCreatingAccount] = useState(false)
   const [recoveryFeedback, setRecoveryFeedback] = useState<'invalid' | 'preview' | null>(null)
   const [modal, setModal] = useState<Modal | null>(null)
   const [message, setMessage] = useState('')
@@ -202,6 +203,17 @@ export default function App() {
   const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
   const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMessage('') }
+  function createDemoAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const fields = event.currentTarget.elements
+    const name = (fields.namedItem('displayName') as HTMLInputElement).value.trim()
+    const email = (fields.namedItem('email') as HTMLInputElement).value.trim()
+    setProfile({ name, email })
+    setCreatingAccount(false)
+    navigate('Overview')
+    setMessage('Demo profile set up for this session.')
+    setSignedOut(false)
+  }
   function recoverPassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const contact = String(new FormData(event.currentTarget).get('contact') ?? '').trim()
@@ -259,19 +271,31 @@ export default function App() {
           <div className="relative flex items-center gap-3"><span className="grid size-11 place-items-center rounded-xl border border-white/30 bg-white/15"><Icon name="logo" size={25} /></span><div><p className="text-xl font-bold tracking-wide">GSMS</p><p className="text-sm text-[#f3ebff]">Store management</p></div></div>
         </div>
         <div className="p-6 sm:p-8">
-          <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : 'Log in\u00a0\u00a0'}</h1>
+          <h1 ref={authHeading} tabIndex={-1} className="text-[28px] font-bold tracking-tight">{recovering ? 'Recover your account' : creatingAccount ? 'Create account' : 'Log in\u00a0\u00a0'}</h1>
           {recovering && <p className="mt-2 text-sm leading-relaxed text-muted">Enter your email address or phone number to preview password recovery.</p>}
+          {creatingAccount && <p className="mt-2 text-sm leading-relaxed text-muted">Use sample details to set up a demo profile. No real account is created, and the password is not saved.</p>}
           {recovering ? <form key="recovery" className="mt-5 grid gap-3" onSubmit={recoverPassword}>
             <Field label="Email address or phone number"><input className={field} name="contact" required autoCapitalize="none" spellCheck={false} placeholder="Email or phone number" aria-invalid={recoveryFeedback === 'invalid' || undefined} aria-describedby={recoveryFeedback ? 'recovery-feedback' : undefined} onChange={() => setRecoveryFeedback(null)} /></Field>
             {recoveryFeedback === 'invalid' && <p id="recovery-feedback" role="alert" className="text-sm font-semibold text-brand">Enter a valid email address or phone number.</p>}
             {recoveryFeedback === 'preview' && <p id="recovery-feedback" role="status" className="rounded-lg border border-line bg-soft px-3 py-2 text-sm text-muted">Recovery is a preview only. No email or text message was sent.</p>}
             <button className={`${primary} mt-1 w-full`} type="submit">Continue <Icon name="arrow" size={18} /></button>
             <button className={`${link} justify-self-center`} type="button" onClick={() => { setRecovering(false); setRecoveryFeedback(null); authHeading.current?.focus() }}>Back to login</button>
+          </form> : creatingAccount ? <form key="create-account" className="mt-5 grid gap-3" onSubmit={createDemoAccount}>
+            <Field label="User name"><input className={field} name="displayName" autoComplete="name" placeholder="Enter your name" maxLength={60} pattern={'.*\\S.*'} required /></Field>
+            <Field label="User ID"><input className={field} name="userId" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Choose a user ID" maxLength={40} pattern={'\\S+'} title="Use a user ID without spaces." required /></Field>
+            <Field label="Email"><input className={field} name="email" type="email" autoComplete="email" placeholder="Enter an email address" required /></Field>
+            <Field label="Password"><input className={field} name="password" type="password" autoComplete="new-password" placeholder="Enter a sample password" required /></Field>
+            <Field label="Business or shop name"><input className={field} name="business" autoComplete="organization" placeholder="Enter your business or shop name" maxLength={80} pattern={'.*\\S.*'} required /></Field>
+            <button className={`${primary} mt-1 w-full`} type="submit">Create account <Icon name="arrow" size={18} /></button>
+            <button className={`${link} justify-self-center`} type="button" onClick={() => { setCreatingAccount(false); authHeading.current?.focus() }}>Back to login</button>
           </form> : <form key="login" className="mt-5 grid gap-3" onSubmit={event => { event.preventDefault(); navigate('Overview'); setSignedOut(false) }}>
             <Field label="Email, phone number, or user ID"><input className={field} name="identifier" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="Enter email, phone number, or user ID" /></Field>
             <Field label="Password"><input className={field} name="password" type="password" autoComplete="current-password" placeholder="Enter password" /></Field>
             <button className={`${link} justify-self-end`} type="button" onClick={() => { setRecovering(true); authHeading.current?.focus() }}>Forgot password?</button>
-            <button ref={loginButton} className={`${primary} w-full`} type="submit">Log in <Icon name="arrow" size={18} /></button>
+            <div className="grid grid-cols-[auto_1fr] gap-2">
+              <button className={secondary} type="button" onClick={() => { setCreatingAccount(true); authHeading.current?.focus() }}>Create account</button>
+              <button ref={loginButton} className={primary} type="submit">Log in <Icon name="arrow" size={18} /></button>
+            </div>
           </form>}
         </div>
       </div>
