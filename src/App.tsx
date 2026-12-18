@@ -43,8 +43,10 @@ type Product = { id: string; name: string; category: string; quantity: number; m
 type Sale = { id: string; product: string; productId: string; quantity: number; amount: number; date: string; time?: string }
 type Entry = { id: string; name: string; type: string; amount: number; date: string; time?: string }
 type Employee = { id: string; name: string; role: string; date: string }
-type Modal = Section | 'Settings' | 'Profile' | 'Password' | 'Logout' | 'Record'
+type Modal = Section | 'Settings' | 'Profile' | 'Password' | 'Logout' | 'Record' | 'History'
 type Editable = { section: 'Sales'; row: Sale } | { section: 'Inventory'; row: Product } | { section: 'Finance'; row: Entry }
+type RecordChange = { action: 'Add' | 'Update' | 'Delete'; table: Section; recordId: string }
+type HistoryEntry = RecordChange & { id: string; timestamp: Date }
 const actions: Record<Section, string> = { Sales: 'New sale', Inventory: 'Add product', Finance: 'Add entry', Employees: 'Add employee' }
 const colors = ['bg-[#eee9ff] text-[#6043ba]', 'bg-[#e3f6f0] text-[#19715a]', 'bg-[#fff0de] text-[#9a561a]', 'bg-[#e8eeff] text-[#3c56ab]']
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
@@ -159,6 +161,22 @@ function RecordTable({ headers, rows, title, subtitle, action, onRecord }: { hea
 function Badge({ children, warning = false }: { children: ReactNode; warning?: boolean }) {
   return <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${warning ? 'bg-[#fff0de] text-[#894811]' : 'bg-[#e3f6f0] text-[#16644d]'}`}><span className="size-1.5 rounded-full bg-current" />{children}</span>
 }
+function HistoryLog({ entries, back }: { entries: HistoryEntry[]; back: () => void }) {
+  return <div className="grid gap-4">
+    <p className="text-sm text-muted">Changes from this session, newest first. The date and time show when the change was made.</p>
+    {entries.length ? <div tabIndex={0} role="region" aria-label="Record history" className="overflow-x-auto rounded-xl border border-line">
+      <table className="w-full whitespace-nowrap text-left text-sm">
+        <thead className="border-b border-line bg-soft text-muted"><tr>{['Action', 'Table', 'Record ID', 'Date', 'Time'].map(label => <th key={label} scope="col" className="px-3 py-3 font-semibold">{label}</th>)}</tr></thead>
+        <tbody className="divide-y divide-line">{entries.map(entry => <tr key={entry.id} className="hover:bg-soft">
+          <td className="px-3 py-3"><span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${colors[entry.action === 'Delete' ? 2 : entry.action === 'Add' ? 1 : 0]}`}>{entry.action}</span></td>
+          <td className="px-3 py-3">{entry.table}</td><td className="px-3 py-3 font-medium">{entry.recordId}</td>
+          <td className="px-3 py-3 text-muted">{displayDate(dateKey(entry.timestamp))}</td><td className="px-3 py-3 text-muted tabular-nums">{entry.timestamp.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p className="rounded-xl border border-dashed border-line bg-soft p-5 text-sm text-muted">No changes yet. Add, update, or delete a record to see it here.</p>}
+    <button type="button" onClick={back} className={`${secondary} justify-self-start`}>Back to settings</button>
+  </div>
+}
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid gap-1.5 text-sm font-semibold">{label}{children}</label>
 }
@@ -169,6 +187,7 @@ export default function App() {
   const [sales, setSales] = useState(seedSales)
   const [entries, setEntries] = useState(seedEntries)
   const [employees, setEmployees] = useState(seedEmployees)
+  const [history, setHistory] = useState<HistoryEntry[]>([])
   const [days, setDays] = useState(7)
   const [weeklyOnly, setWeeklyOnly] = useState(false)
   const [theme, setTheme] = useState('light')
@@ -233,6 +252,11 @@ export default function App() {
     setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
   }
   const close = () => dialog.current?.close()
+  function logChanges(...changes: RecordChange[]) {
+    const timestamp = new Date()
+    const batch = changes.map(change => ({ ...change, id: crypto.randomUUID(), timestamp }))
+    setHistory(previous => [...batch, ...previous])
+  }
   function openRecord(section: Editable['section'], id: string) {
     const sale = section === 'Sales' ? sales.find(s => s.id === id) : undefined
     const product = section === 'Inventory' ? products.find(p => p.id === id) : undefined
@@ -247,12 +271,15 @@ export default function App() {
   function deleteRecord() {
     if (!record) return
     const { row } = record
+    const changes: RecordChange[] = [{ action: 'Delete', table: record.section, recordId: row.id }]
     if (record.section === 'Sales') {
       const sale = record.row
       setSales(prev => prev.filter(s => s.id !== sale.id))
       setProducts(prev => prev.map(p => p.id === sale.productId ? { ...p, quantity: p.quantity + sale.quantity } : p))
+      if (editedSaleProduct) changes.push({ action: 'Update', table: 'Inventory', recordId: sale.productId })
     } else if (record.section === 'Inventory') setProducts(prev => prev.filter(p => p.id !== row.id))
     else setEntries(prev => prev.filter(e => e.id !== row.id))
+    logChanges(...changes)
     setMessage('Record deleted.')
     close()
   }
@@ -278,6 +305,7 @@ export default function App() {
     const date = text('date')
     const time = text('time')
     if (section === 'Record' && record) {
+      const changes: RecordChange[] = [{ action: 'Update', table: record.section, recordId: record.row.id }]
       if (record.section === 'Sales') {
         const sale = record.row
         const quantity = num('quantity')
@@ -286,7 +314,10 @@ export default function App() {
           showError('Check the quantity against the available stock.'); return
         }
         setSales(prev => prev.map(s => s.id === sale.id ? { ...s, date, time, quantity, amount: Math.round(sale.amount * quantity / sale.quantity * 100) / 100 } : s))
-        if (difference) setProducts(prev => prev.map(p => p.id === sale.productId ? { ...p, quantity: p.quantity - difference } : p))
+        if (difference) {
+          setProducts(prev => prev.map(p => p.id === sale.productId ? { ...p, quantity: p.quantity - difference } : p))
+          changes.push({ action: 'Update', table: 'Inventory', recordId: sale.productId })
+        }
       } else if (record.section === 'Inventory') {
         if (!text('name') || !text('category')) { showError('Enter a product name and category.'); return }
         setProducts(prev => prev.map(p => p.id === record.row.id ? { ...p, date, time, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') } : p))
@@ -295,24 +326,29 @@ export default function App() {
         setEntries(prev => prev.map(e => e.id === record.row.id ? { ...e, date, time, name: text('name'), type: text('type'), amount: num('amount') } : e))
       }
       if (weeklyOnly && !inWeek(date)) setWeeklyOnly(false)
+      logChanges(...changes)
       notify('Record updated.')
     } else if (section === 'Sales') {
       const quantity = num('quantity')
       if (!saleProduct || quantity < 1 || quantity > saleProduct.quantity) { showError('The sale quantity exceeds available stock.'); return }
       setSales(prev => [{ id: `S-${id}`, date, time, product: saleProduct.name, productId: saleProduct.id, quantity, amount: Math.round(saleProduct.price * quantity * 100) / 100 }, ...prev])
       setProducts(prev => prev.map(p => p.id === saleProduct.id ? { ...p, quantity: p.quantity - quantity } : p))
+      logChanges({ action: 'Add', table: 'Sales', recordId: `S-${id}` }, { action: 'Update', table: 'Inventory', recordId: saleProduct.id })
       notify('Sale recorded and inventory updated.')
     } else if (section === 'Inventory') {
       if (!text('name') || !text('category')) { showError('Enter a product name and category.'); return }
       setProducts(prev => [{ id: `P-${id}`, date, time, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') }, ...prev])
+      logChanges({ action: 'Add', table: 'Inventory', recordId: `P-${id}` })
       notify('Product added to inventory.')
     } else if (section === 'Finance') {
       if (!text('name')) { showError('Enter an entry description.'); return }
       setEntries(prev => [{ id: `F-${id}`, date, time, name: text('name'), type: text('type'), amount: num('amount') }, ...prev])
+      logChanges({ action: 'Add', table: 'Finance', recordId: `F-${id}` })
       notify('Finance entry added.')
     } else if (section === 'Employees') {
       if (!text('name') || !text('role')) { showError('Enter an employee name and role.'); return }
       setEmployees(prev => [{ id: `E-${id}`, date, name: text('name'), role: text('role') }, ...prev])
+      logChanges({ action: 'Add', table: 'Employees', recordId: `E-${id}` })
       notify('Employee added.')
     } else if (section === 'Profile') {
       if (!text('name')) { showError('Enter a display name.'); return }
@@ -443,9 +479,10 @@ export default function App() {
         </div>
       </main>
     </>}
-    <dialog ref={dialog} aria-labelledby="modal-heading" onClose={() => { setModal(null); setRecord(null); (signedOut ? loginButton.current : trigger.current?.isConnected ? trigger.current : workspace.current)?.focus() }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[460px] overflow-auto rounded-[18px] border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-[#171125]/50 sm:p-6">
-      {modal && <><div className="mb-4 flex items-center justify-between gap-3"><h2 id="modal-heading" className="text-xl font-bold tracking-tight">{modal === 'Record' ? (recordMode === 'update' ? 'Update record' : recordMode === 'delete' ? 'Delete record?' : 'Manage record') : modal === 'Settings' ? 'Settings' : modal === 'Profile' ? 'Edit profile' : modal === 'Password' ? 'Password' : modal === 'Logout' ? 'Log out of the demo?' : actions[modal]}</h2><button className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft" aria-label="Close dialog" onClick={close}><Icon name="close" /></button></div>
-        {modal === 'Settings' ? <div className="grid gap-2"><p className="mb-1 text-sm text-muted">Preferences apply to this demo session.</p><button type="button" onClick={toggleTheme} aria-label="Dark theme" aria-pressed={dark} className={`${secondary} justify-start`}><Icon name="sun" size={18} />Theme<span className="ml-auto text-muted">{dark ? 'Dark' : 'Light'}</span></button>{([['Password', 'Password', 'lock'], ['Logout', 'Log out', 'exit']] as const).map(([target, label, icon]) => <button key={target} onClick={() => open(target)} className={`${secondary} justify-start`}><Icon name={icon} size={18} />{label}<span className="ml-auto"><Icon name="chevron" size={15} /></span></button>)}</div>
+    <dialog ref={dialog} aria-labelledby="modal-heading" onClose={() => { setModal(null); setRecord(null); (signedOut ? loginButton.current : trigger.current?.isConnected ? trigger.current : workspace.current)?.focus() }} className={`fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-auto rounded-[18px] border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-[#171125]/50 sm:p-6 ${modal === 'History' ? 'max-w-[720px]' : 'max-w-[460px]'}`}>
+      {modal && <><div className="mb-4 flex items-center justify-between gap-3"><h2 id="modal-heading" className="text-xl font-bold tracking-tight">{modal === 'Record' ? (recordMode === 'update' ? 'Update record' : recordMode === 'delete' ? 'Delete record?' : 'Manage record') : modal === 'History' ? 'History' : modal === 'Settings' ? 'Settings' : modal === 'Profile' ? 'Edit profile' : modal === 'Password' ? 'Password' : modal === 'Logout' ? 'Log out of the demo?' : actions[modal]}</h2><button className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft" aria-label="Close dialog" onClick={close}><Icon name="close" /></button></div>
+        {modal === 'Settings' ? <div className="grid gap-2"><p className="mb-1 text-sm text-muted">Preferences apply to this demo session.</p><button type="button" onClick={toggleTheme} aria-label="Dark theme" aria-pressed={dark} className={`${secondary} justify-start`}><Icon name="sun" size={18} />Theme<span className="ml-auto text-muted">{dark ? 'Dark' : 'Light'}</span></button>{([['Password', 'Password', 'lock'], ['History', 'History', 'calendar'], ['Logout', 'Log out', 'exit']] as const).map(([target, label, icon]) => <button key={target} onClick={() => open(target)} className={`${secondary} justify-start`}><Icon name={icon} size={18} />{label}<span className="ml-auto"><Icon name="chevron" size={15} /></span></button>)}</div>
+        : modal === 'History' ? <HistoryLog entries={history} back={() => open('Settings')} />
         : modal === 'Password' ? <div className="grid gap-4"><p className="text-sm text-muted">There is no account or password in this demo. Password changes require a connected sign-in system.</p><button className={secondary} onClick={() => open('Settings')}>Back to settings</button></div>
         : modal === 'Logout' ? <div className="grid gap-4"><p className="text-sm text-muted">You’ll leave the demo workspace. Your changes are available until you reload or close this page.</p><div className="flex justify-end gap-2"><button className={secondary} onClick={() => open('Settings')}>Cancel</button><button className={primary} onClick={() => { setSignedOut(true); close() }}>Log out</button></div></div>
         : modal === 'Record' && record ? <div className="grid gap-4">
