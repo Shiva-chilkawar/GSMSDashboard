@@ -39,11 +39,12 @@ const pages = [
 ] as const
 type Page = typeof pages[number]['name']
 type Section = Exclude<Page, 'Overview'>
-type Product = { id: string; name: string; category: string; quantity: number; minimum: number; price: number; date: string }
-type Sale = { id: string; product: string; quantity: number; amount: number; date: string }
-type Entry = { id: string; name: string; type: string; amount: number; date: string }
+type Product = { id: string; name: string; category: string; quantity: number; minimum: number; price: number; date: string; time?: string }
+type Sale = { id: string; product: string; productId: string; quantity: number; amount: number; date: string; time?: string }
+type Entry = { id: string; name: string; type: string; amount: number; date: string; time?: string }
 type Employee = { id: string; name: string; role: string; date: string }
-type Modal = Section | 'Settings' | 'Profile' | 'Password' | 'Logout'
+type Modal = Section | 'Settings' | 'Profile' | 'Password' | 'Logout' | 'Record'
+type Editable = { section: 'Sales'; row: Sale } | { section: 'Inventory'; row: Product } | { section: 'Finance'; row: Entry }
 const actions: Record<Section, string> = { Sales: 'New sale', Inventory: 'Add product', Finance: 'Add entry', Employees: 'Add employee' }
 const colors = ['bg-[#eee9ff] text-[#6043ba]', 'bg-[#e3f6f0] text-[#19715a]', 'bg-[#fff0de] text-[#9a561a]', 'bg-[#e8eeff] text-[#3c56ab]']
 const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 2 })
@@ -58,6 +59,8 @@ function dateAgo(days = 0) {
   return date
 }
 const displayDate = (key: string) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+const displayTime = (time?: string) => time ? new Date(`2000-01-01T${time}`).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '—'
+const currentTime = () => new Date().toTimeString().slice(0, 5)
 const todayKey = () => dateKey(dateAgo())
 const dayKey = (n: number) => dateKey(dateAgo(n))
 const seedProducts = (): Product[] => [
@@ -73,7 +76,7 @@ const seedSales = (): Sale[] => {
     [0.5, 1 / 3, 1 / 6].map((share, i) => {
       const product = products[(day + i + 3) % products.length]
       const subtotal = Math.round(amount * share * 100) / 100
-      return { id: `S-${1042 - day * 3 - i}`, product: product.name, quantity: Math.max(1, Math.round(subtotal / product.price)), amount: subtotal, date: dayKey(day) }
+      return { id: `S-${1042 - day * 3 - i}`, product: product.name, productId: product.id, quantity: Math.max(1, Math.round(subtotal / product.price)), amount: subtotal, date: dayKey(day) }
     }))
 }
 const seedEntries = (): Entry[] => [
@@ -144,12 +147,12 @@ function Chart({ sales, days, setDays }: { sales: Sale[]; days: number; setDays:
   </section>
 }
 
-function RecordTable({ headers, rows, title, subtitle, action }: { headers: string[]; rows: ReactNode[][]; title: string; subtitle: string; action?: ReactNode }) {
+function RecordTable({ headers, rows, title, subtitle, action, onRecord }: { headers: string[]; rows: ReactNode[][]; title: string; subtitle: string; action?: ReactNode; onRecord?: (id: string) => void }) {
   return <section className={`${panel} overflow-hidden`}>
     <div className="flex flex-wrap items-center justify-between gap-2 px-5 py-4 sm:px-[22px]"><div><h2 className="text-lg font-bold tracking-[-.02em]">{title}</h2><p className="mt-0.5 text-sm text-muted">{subtitle}</p></div>{action}</div>
     {rows.length ? <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={title}><table className="w-full min-w-[550px] border-collapse whitespace-nowrap text-left text-sm">
       <thead className="border-y border-line bg-soft text-muted"><tr>{headers.map(h => <th key={h} scope="col" className="px-5 py-3 font-semibold sm:px-[22px]">{h}</th>)}</tr></thead>
-      <tbody>{rows.map(row => <tr key={String(row[0])} className="border-b border-line last:border-0 hover:bg-soft">{row.map((value, i) => <td key={headers[i]} className={`px-5 py-[13px] sm:px-[22px] ${i === 0 ? 'font-semibold text-ink' : 'text-muted'}`}>{value}</td>)}</tr>)}</tbody>
+      <tbody>{rows.map(row => <tr key={String(row[0])} onClick={onRecord ? e => { e.currentTarget.querySelector('button')?.focus(); onRecord(String(row[0])) } : undefined} className={`border-b border-line last:border-0 hover:bg-soft ${onRecord ? 'cursor-pointer' : ''}`}>{row.map((value, i) => <td key={headers[i]} className={`px-5 sm:px-[22px] ${i === 0 && onRecord ? 'py-0' : 'py-[13px]'} ${i === 0 ? 'font-semibold text-ink' : 'text-muted'}`}>{i === 0 && onRecord ? <button type="button" aria-label={`Manage record ${value}`} aria-haspopup="dialog" className="min-h-11 min-w-11 rounded text-left font-semibold text-brand hover:underline">{value}</button> : value}</td>)}</tr>)}</tbody>
     </table></div> : <p className="border-t border-line p-6 text-sm text-muted">No records for this period.</p>}
   </section>
 }
@@ -175,6 +178,8 @@ export default function App() {
   const [creatingAccount, setCreatingAccount] = useState(false)
   const [recoveryFeedback, setRecoveryFeedback] = useState<'invalid' | 'preview' | null>(null)
   const [modal, setModal] = useState<Modal | null>(null)
+  const [record, setRecord] = useState<Editable | null>(null)
+  const [recordMode, setRecordMode] = useState<'options' | 'update' | 'delete'>('options')
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [entryError, setEntryError] = useState('')
@@ -192,8 +197,9 @@ export default function App() {
   useLayoutEffect(() => {
     if (!modal || !dialog.current) return
     if (!dialog.current.open) dialog.current.showModal()
-    dialog.current.querySelector<HTMLElement>('form input, form select, button')?.focus()
-  }, [modal])
+    const focus = dialog.current.querySelector<HTMLElement>('form input, [data-record-focus]') ?? dialog.current.querySelector('button')
+    focus?.focus()
+  }, [modal, recordMode])
   const today = todayKey()
   const low = products.filter(p => p.quantity <= p.minimum)
   const todaySales = sales.filter(s => s.date === today)
@@ -201,7 +207,7 @@ export default function App() {
   const change = yesterdayTotal ? Math.round((sum(todaySales) / yesterdayTotal - 1) * 100) : null
   const weekStart = dayKey(6)
   const inWeek = (date: string) => date >= weekStart && date <= today
-  const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
+  const visible = <T extends { date: string; time?: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date) || (b.time ?? '').localeCompare(a.time ?? ''))
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
   const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMessage(''); setEntryError('') }
   function createDemoAccount(event: FormEvent<HTMLFormElement>) {
@@ -227,6 +233,29 @@ export default function App() {
     setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
   }
   const close = () => dialog.current?.close()
+  function openRecord(section: Editable['section'], id: string) {
+    const sale = section === 'Sales' ? sales.find(s => s.id === id) : undefined
+    const product = section === 'Inventory' ? products.find(p => p.id === id) : undefined
+    const entry = section === 'Finance' ? entries.find(e => e.id === id) : undefined
+    const next: Editable | null = sale ? { section: 'Sales', row: sale } : product ? { section: 'Inventory', row: product } : entry ? { section: 'Finance', row: entry } : null
+    if (!next) return
+    setRecord(next)
+    setRecordMode('options')
+    open('Record')
+  }
+  const editedSaleProduct = record?.section === 'Sales' ? products.find(p => p.id === record.row.productId) : undefined
+  function deleteRecord() {
+    if (!record) return
+    const { row } = record
+    if (record.section === 'Sales') {
+      const sale = record.row
+      setSales(prev => prev.filter(s => s.id !== sale.id))
+      setProducts(prev => prev.map(p => p.id === sale.productId ? { ...p, quantity: p.quantity + sale.quantity } : p))
+    } else if (record.section === 'Inventory') setProducts(prev => prev.filter(p => p.id !== row.id))
+    else setEntries(prev => prev.filter(e => e.id !== row.id))
+    setMessage('Record deleted.')
+    close()
+  }
   const availableProducts = products.filter(p => p.quantity > 0)
   const saleProduct = availableProducts.find(p => p.id === selectedProduct) ?? availableProducts[0]
   function submit(event: FormEvent<HTMLFormElement>, inlineSection?: Section) {
@@ -238,27 +267,48 @@ export default function App() {
       setMessage(message)
       if (inlineSection) {
         event.currentTarget.reset()
+        setSelectedProduct('')
         if (weeklyOnly && !inWeek(date)) setWeeklyOnly(false)
       } else close()
     }
     const data = new FormData(event.currentTarget)
     const text = (key: string) => String(data.get(key) ?? '').trim()
     const num = (key: string) => Number(data.get(key))
-    const id = Date.now().toString(36).slice(-6).toUpperCase()
+    const id = crypto.randomUUID().slice(0, 8).toUpperCase()
     const date = text('date')
-    if (section === 'Sales') {
+    const time = text('time')
+    if (section === 'Record' && record) {
+      if (record.section === 'Sales') {
+        const sale = record.row
+        const quantity = num('quantity')
+        const difference = quantity - sale.quantity
+        if (!Number.isInteger(quantity) || quantity < 1 || (editedSaleProduct ? difference > editedSaleProduct.quantity : difference !== 0)) {
+          showError('Check the quantity against the available stock.'); return
+        }
+        setSales(prev => prev.map(s => s.id === sale.id ? { ...s, date, time, quantity, amount: Math.round(sale.amount * quantity / sale.quantity * 100) / 100 } : s))
+        if (difference) setProducts(prev => prev.map(p => p.id === sale.productId ? { ...p, quantity: p.quantity - difference } : p))
+      } else if (record.section === 'Inventory') {
+        if (!text('name') || !text('category')) { showError('Enter a product name and category.'); return }
+        setProducts(prev => prev.map(p => p.id === record.row.id ? { ...p, date, time, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') } : p))
+      } else {
+        if (!text('name')) { showError('Enter an entry description.'); return }
+        setEntries(prev => prev.map(e => e.id === record.row.id ? { ...e, date, time, name: text('name'), type: text('type'), amount: num('amount') } : e))
+      }
+      if (weeklyOnly && !inWeek(date)) setWeeklyOnly(false)
+      notify('Record updated.')
+    } else if (section === 'Sales') {
       const quantity = num('quantity')
       if (!saleProduct || quantity < 1 || quantity > saleProduct.quantity) { showError('The sale quantity exceeds available stock.'); return }
-      setSales(prev => [{ id: `S-${id}`, date, product: saleProduct.name, quantity, amount: Math.round(saleProduct.price * quantity * 100) / 100 }, ...prev])
+      setSales(prev => [{ id: `S-${id}`, date, time, product: saleProduct.name, productId: saleProduct.id, quantity, amount: Math.round(saleProduct.price * quantity * 100) / 100 }, ...prev])
       setProducts(prev => prev.map(p => p.id === saleProduct.id ? { ...p, quantity: p.quantity - quantity } : p))
       notify('Sale recorded and inventory updated.')
     } else if (section === 'Inventory') {
       if (!text('name') || !text('category')) { showError('Enter a product name and category.'); return }
-      setProducts(prev => [{ id: `P-${id}`, date, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') }, ...prev])
+      setProducts(prev => [{ id: `P-${id}`, date, time, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') }, ...prev])
       notify('Product added to inventory.')
     } else if (section === 'Finance') {
       if (!text('name')) { showError('Enter an entry description.'); return }
-      setEntries(prev => [{ id: `F-${id}`, date, name: text('name'), type: text('type'), amount: num('amount') }, ...prev])
+      setEntries(prev => [{ id: `F-${id}`, date, time, name: text('name'), type: text('type'), amount: num('amount') }, ...prev])
       notify('Finance entry added.')
     } else if (section === 'Employees') {
       if (!text('name') || !text('role')) { showError('Enter an employee name and role.'); return }
@@ -270,28 +320,36 @@ export default function App() {
       notify('Profile updated for this session.')
     }
   }
-  const salesTable = (records: Sale[], overview = false) => <RecordTable headers={['Sale ID', 'Product', 'Date', 'Quantity', 'Amount', 'Status']} rows={records.map(s => [s.id, s.product, displayDate(s.date), s.quantity, fmtMoney(s.amount), <Badge>Completed</Badge>])} title={overview ? 'Recent sales' : 'Sales transactions'} subtitle={overview ? 'The latest transactions from your store.' : 'Completed sales and transaction details.'} action={overview ? <button className={link} onClick={() => navigate('Sales')}>View all sales <Icon name="arrow" size={16} /></button> : undefined} />
+  const salesTable = (records: Sale[], overview = false) => <RecordTable headers={['Sale ID', 'Product', 'Date', ...(!overview ? ['Time'] : []), 'Quantity', 'Amount', 'Status']} rows={records.map(s => [s.id, s.product, displayDate(s.date), ...(!overview ? [displayTime(s.time)] : []), s.quantity, fmtMoney(s.amount), <Badge>Completed</Badge>])} title={overview ? 'Recent sales' : 'Sales transactions'} subtitle={overview ? 'The latest transactions from your store.' : 'Select a sale to update or delete it.'} onRecord={overview ? undefined : id => openRecord('Sales', id)} action={overview ? <button className={link} onClick={() => navigate('Sales')}>View all sales <Icon name="arrow" size={16} /></button> : undefined} />
   const current = pages.find(item => item.name === page)!
-  const dateField = (label = 'Date') => <Field label={label}><input className={field} type="date" name="date" required defaultValue={today} /></Field>
-  const entryFields = (section: Exclude<Section, 'Employees'>) => {
+  const dateField = (label = 'Date', date = today) => <Field label={label}><input className={field} type="date" name="date" required defaultValue={date} /></Field>
+  const entryFields = (section: Editable['section'], editing?: Editable) => {
+    const timestamp = <>{dateField(section === 'Inventory' ? 'Date added' : 'Date', editing?.row.date)}<Field label="Time"><input className={field} type="time" name="time" required defaultValue={editing?.row.time ?? currentTime()} /></Field></>
+    if (editing?.section === 'Sales') return <>
+      <Field label="Product"><input className={field} readOnly value={editing.row.product} /></Field>
+      <Field label="Quantity"><input className={field} name="quantity" type="number" min="1" max={editing.row.quantity + (editedSaleProduct?.quantity ?? 0)} step="1" defaultValue={editing.row.quantity} readOnly={!editedSaleProduct} required /></Field>
+      {timestamp}
+    </>
     if (section === 'Sales') return <>
       <Field label="Product"><select className={`${field} min-w-0`} required value={saleProduct?.id ?? ''} onChange={e => setSelectedProduct(e.target.value)}>{availableProducts.length ? availableProducts.map(p => <option key={p.id} value={p.id}>{p.name} ({p.quantity} in stock)</option>) : <option value="">No products in stock</option>}</select></Field>
       <Field label={saleProduct ? `Quantity · ${fmtMoney(saleProduct.price)} each` : 'Quantity'}><input className={field} name="quantity" type="number" min="1" max={saleProduct?.quantity} step="1" defaultValue="1" required /></Field>
-      {dateField()}
+      {timestamp}
     </>
+    const product = editing?.section === 'Inventory' ? editing.row : undefined
     if (section === 'Inventory') return <>
-      <Field label="Product name"><input className={field} name="name" required maxLength={80} /></Field>
-      <Field label="Category"><input className={field} name="category" required maxLength={50} /></Field>
-      <Field label="Stock quantity"><input className={field} name="quantity" type="number" min="0" step="1" required /></Field>
-      <Field label="Reorder level"><input className={field} name="minimum" type="number" min="0" step="1" required /></Field>
-      <Field label="Unit price ($)"><input className={field} name="price" type="number" min="0.01" step=".01" required /></Field>
-      {dateField('Date added')}
+      <Field label="Product name"><input className={field} name="name" required maxLength={80} defaultValue={product?.name} /></Field>
+      <Field label="Category"><input className={field} name="category" required maxLength={50} defaultValue={product?.category} /></Field>
+      <Field label="Stock quantity"><input className={field} name="quantity" type="number" min="0" step="1" required defaultValue={product?.quantity} /></Field>
+      <Field label="Reorder level"><input className={field} name="minimum" type="number" min="0" step="1" required defaultValue={product?.minimum} /></Field>
+      <Field label="Unit price ($)"><input className={field} name="price" type="number" min="0.01" step=".01" required defaultValue={product?.price} /></Field>
+      {timestamp}
     </>
+    const entry = editing?.section === 'Finance' ? editing.row : undefined
     return <>
-      <Field label="Description"><input className={field} name="name" required maxLength={80} /></Field>
-      <Field label="Type"><select className={field} name="type"><option>Income</option><option>Expense</option></select></Field>
-      <Field label="Amount ($)"><input className={field} name="amount" type="number" min="0.01" step=".01" required /></Field>
-      {dateField()}
+      <Field label="Description"><input className={field} name="name" required maxLength={80} defaultValue={entry?.name} /></Field>
+      <Field label="Type"><select className={field} name="type" defaultValue={entry?.type ?? 'Income'}><option>Income</option><option>Expense</option></select></Field>
+      <Field label="Amount ($)"><input className={field} name="amount" type="number" min="0.01" step=".01" required defaultValue={entry?.amount} /></Field>
+      {timestamp}
     </>
   }
 
@@ -364,20 +422,20 @@ export default function App() {
             </div>
             {salesTable(visible(sales).slice(0, 4), true)}
           </div> : <div className="grid gap-5">
-            {page !== 'Employees' && <section className={`${panel} p-5 sm:px-[22px]`} aria-labelledby="entry-heading">
-              <h2 id="entry-heading" className="text-lg font-bold tracking-[-.02em]">{actions[page]}</h2>
-              <form key={page} onSubmit={event => submit(event, page)} className="mt-4 grid gap-4">
-                <div className={`grid gap-3 sm:grid-cols-2 ${page === 'Finance' ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>{entryFields(page)}</div>
+            {page !== 'Employees' && <section className={`${panel} p-6 sm:p-7`} aria-labelledby="entry-heading">
+              <h2 id="entry-heading" className="text-xl font-bold tracking-[-.02em]">{actions[page]}</h2>
+              <form key={page} onSubmit={event => submit(event, page)} onReset={() => { setEntryError(''); setSelectedProduct('') }} className="mt-5 grid gap-5">
+                <div className={`grid gap-4 sm:grid-cols-2 [&_input]:min-h-12 [&_input]:min-w-0 [&_select]:min-h-12 ${page === 'Sales' ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>{entryFields(page)}</div>
                 {entryError && <p role="alert" className="text-sm font-semibold text-brand">{entryError}</p>}
-                <button type="submit" className={`${primary} justify-self-start disabled:cursor-not-allowed disabled:opacity-60`} disabled={page === 'Sales' && !saleProduct}>{page === 'Sales' ? 'Record sale' : page === 'Inventory' ? 'Save product' : 'Save entry'}</button>
+                <div className="flex flex-wrap gap-2.5"><button type="submit" className={`${primary} disabled:cursor-not-allowed disabled:opacity-60`} disabled={page === 'Sales' && !saleProduct}>{page === 'Sales' ? 'Record sale' : page === 'Inventory' ? 'Save product' : 'Save entry'}</button><button type="reset" className={secondary}>Clear</button></div>
               </form>
             </section>}
-            {page === 'Sales' && <>{salesTable(visible(sales))}<Chart sales={sales} days={days} setDays={setDays} /></>}
-            {page === 'Inventory' && <><RecordTable title="Inventory records" subtitle="Current stock, pricing and reorder levels." headers={['Product ID', 'Product', 'Category', 'Added', 'Stock', 'Reorder level', 'Unit price', 'Status']} rows={visible(products).map(p => [p.id, p.name, p.category, displayDate(p.date), p.quantity, p.minimum, fmtMoney(p.price), <Badge warning={p.quantity <= p.minimum}>{p.quantity <= p.minimum ? 'Low stock' : 'In stock'}</Badge>])} /><div className="grid gap-4 sm:grid-cols-2"><Metric title="Products" value={String(products.length)} note="In your catalog" icon="inventory" tone={0} /><Metric title="Low stock items" value={String(low.length)} note="At or below the reorder level" icon="alert" tone={2} /></div></>}
+            {page === 'Sales' && <><Chart sales={sales} days={days} setDays={setDays} />{salesTable(visible(sales))}</>}
+            {page === 'Inventory' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Products" value={String(products.length)} note="In your catalog" icon="inventory" tone={0} /><Metric title="Low stock items" value={String(low.length)} note="At or below the reorder level" icon="alert" tone={2} /></div><RecordTable title="Inventory records" subtitle="Select a product to update or delete it." onRecord={id => openRecord('Inventory', id)} headers={['Product ID', 'Product', 'Category', 'Added', 'Time', 'Stock', 'Reorder level', 'Unit price', 'Status']} rows={visible(products).map(p => [p.id, p.name, p.category, displayDate(p.date), displayTime(p.time), p.quantity, p.minimum, fmtMoney(p.price), <Badge warning={p.quantity <= p.minimum}>{p.quantity <= p.minimum ? 'Low stock' : 'In stock'}</Badge>])} /></>}
             {page === 'Finance' && (() => {
               const income = visible(entries).filter(e => e.type === 'Income').reduce((a, e) => a + e.amount, 0) + sum(visible(sales))
               const expenses = visible(entries).filter(e => e.type === 'Expense').reduce((a, e) => a + e.amount, 0)
-              return <><RecordTable title="Finance ledger" subtitle="Sales and manually recorded income and expenses." headers={['Entry ID', 'Description', 'Type', 'Date', 'Amount']} rows={visible([...entries, ...sales.map(s => ({ ...s, name: `Sale · ${s.product}`, type: 'Income' }))]).map(e => [e.id, e.name, <Badge warning={e.type === 'Expense'}>{e.type}</Badge>, displayDate(e.date), `${e.type === 'Expense' ? '−' : '+'}${fmtMoney(e.amount)}`])} /><div className="grid gap-4 sm:grid-cols-3"><Metric title="Income" value={fmtMoney(income)} note="Includes sales revenue" icon="trend" tone={1} /><Metric title="Expenses" value={fmtMoney(expenses)} note="Recorded expenses" icon="receipt" tone={2} /><Metric title="Net balance" value={fmtMoney(income - expenses)} note="Income minus expenses" icon="finance" tone={0} /></div></>
+              return <><div className="grid gap-4 sm:grid-cols-3"><Metric title="Income" value={fmtMoney(income)} note="Includes sales revenue" icon="trend" tone={1} /><Metric title="Expenses" value={fmtMoney(expenses)} note="Recorded expenses" icon="receipt" tone={2} /><Metric title="Net balance" value={fmtMoney(income - expenses)} note="Income minus expenses" icon="finance" tone={0} /></div><RecordTable title="Finance ledger" subtitle="Select an income or expense record to update or delete it." onRecord={id => openRecord(id.startsWith('S-') ? 'Sales' : 'Finance', id)} headers={['Entry ID', 'Description', 'Type', 'Date', 'Time', 'Amount']} rows={visible([...entries, ...sales.map(s => ({ ...s, name: `Sale · ${s.product}`, type: 'Income' }))]).map(e => [e.id, e.name, <Badge warning={e.type === 'Expense'}>{e.type}</Badge>, displayDate(e.date), displayTime(e.time), `${e.type === 'Expense' ? '−' : '+'}${fmtMoney(e.amount)}`])} /></>
             })()}
             {page === 'Employees' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Team members" value={String(employees.length)} note="Total employees" icon="employees" tone={0} /><Metric title="New hires" value={String(employees.filter(e => inWeek(e.date)).length)} note="Joined in the last 7 days" icon="calendar" tone={1} /></div><RecordTable title="Employee directory" subtitle="Team members, roles and start dates." headers={['Employee ID', 'Name', 'Role', 'Start date']} rows={visible(employees).map(e => [e.id, e.name, e.role, displayDate(e.date)])} /></>}
             {page === 'Employees' && <div><button className={primary} onClick={() => open(page)}><Icon name="plus" size={18} />{actions[page]}</button></div>}
@@ -385,12 +443,17 @@ export default function App() {
         </div>
       </main>
     </>}
-    <dialog ref={dialog} aria-labelledby="modal-heading" onClose={() => { setModal(null); (signedOut ? loginButton.current : trigger.current)?.focus() }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[460px] overflow-auto rounded-[18px] border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-[#171125]/50 sm:p-6">
-      {modal && <><div className="mb-4 flex items-center justify-between gap-3"><h2 id="modal-heading" className="text-xl font-bold tracking-tight">{modal === 'Settings' ? 'Settings' : modal === 'Profile' ? 'Edit profile' : modal === 'Password' ? 'Password' : modal === 'Logout' ? 'Log out of the demo?' : actions[modal]}</h2><button className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft" aria-label="Close dialog" onClick={close}><Icon name="close" /></button></div>
+    <dialog ref={dialog} aria-labelledby="modal-heading" onClose={() => { setModal(null); setRecord(null); (signedOut ? loginButton.current : trigger.current?.isConnected ? trigger.current : workspace.current)?.focus() }} className="fixed inset-0 m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-[460px] overflow-auto rounded-[18px] border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-[#171125]/50 sm:p-6">
+      {modal && <><div className="mb-4 flex items-center justify-between gap-3"><h2 id="modal-heading" className="text-xl font-bold tracking-tight">{modal === 'Record' ? (recordMode === 'update' ? 'Update record' : recordMode === 'delete' ? 'Delete record?' : 'Manage record') : modal === 'Settings' ? 'Settings' : modal === 'Profile' ? 'Edit profile' : modal === 'Password' ? 'Password' : modal === 'Logout' ? 'Log out of the demo?' : actions[modal]}</h2><button className="grid size-11 shrink-0 place-items-center rounded-lg hover:bg-soft" aria-label="Close dialog" onClick={close}><Icon name="close" /></button></div>
         {modal === 'Settings' ? <div className="grid gap-2"><p className="mb-1 text-sm text-muted">Preferences apply to this demo session.</p><button type="button" onClick={toggleTheme} aria-label="Dark theme" aria-pressed={dark} className={`${secondary} justify-start`}><Icon name="sun" size={18} />Theme<span className="ml-auto text-muted">{dark ? 'Dark' : 'Light'}</span></button>{([['Password', 'Password', 'lock'], ['Logout', 'Log out', 'exit']] as const).map(([target, label, icon]) => <button key={target} onClick={() => open(target)} className={`${secondary} justify-start`}><Icon name={icon} size={18} />{label}<span className="ml-auto"><Icon name="chevron" size={15} /></span></button>)}</div>
         : modal === 'Password' ? <div className="grid gap-4"><p className="text-sm text-muted">There is no account or password in this demo. Password changes require a connected sign-in system.</p><button className={secondary} onClick={() => open('Settings')}>Back to settings</button></div>
         : modal === 'Logout' ? <div className="grid gap-4"><p className="text-sm text-muted">You’ll leave the demo workspace. Your changes are available until you reload or close this page.</p><div className="flex justify-end gap-2"><button className={secondary} onClick={() => open('Settings')}>Cancel</button><button className={primary} onClick={() => { setSignedOut(true); close() }}>Log out</button></div></div>
-        : <form key={modal} onSubmit={event => submit(event)} className="grid gap-3">
+        : modal === 'Record' && record ? <div className="grid gap-4">
+          <p className="text-sm text-muted break-words">{record.row.id} · {'product' in record.row ? record.row.product : record.row.name}</p>
+          {recordMode === 'options' ? <div className="flex flex-wrap gap-2"><button type="button" data-record-focus className={primary} onClick={() => setRecordMode('update')}>Update</button><button type="button" className={`${secondary} text-[#a72638] dark:text-[#ffb4bc]`} onClick={() => setRecordMode('delete')}>Delete data</button></div>
+          : recordMode === 'delete' ? <><p className="text-sm text-muted">{record.section === 'Sales' ? 'Deleting this sale removes its revenue and returns the quantity to stock if the product is still in inventory.' : record.section === 'Inventory' ? 'This removes the product from inventory. Past sales remain in the ledger.' : 'This removes the entry from the ledger and updates the finance totals.'} This cannot be undone.</p><div className="flex flex-wrap justify-end gap-2"><button type="button" data-record-focus className={secondary} onClick={() => setRecordMode('options')}>Back</button><button type="button" className="inline-flex min-h-11 items-center rounded-[10px] bg-[#a72638] px-4 text-sm font-semibold text-white hover:bg-[#871d2c]" onClick={deleteRecord}>Delete record</button></div></>
+          : <form onSubmit={event => submit(event)} className="grid gap-3">{entryFields(record.section, record)}{error && <p role="alert" className="text-sm font-semibold text-brand">{error}</p>}<div className="flex flex-wrap justify-end gap-2"><button type="button" className={secondary} onClick={() => { setError(''); setRecordMode('options') }}>Back</button><button type="submit" className={primary}>Save changes</button></div></form>}
+        </div> : <form key={modal} onSubmit={event => submit(event)} className="grid gap-3">
           {(modal === 'Sales' || modal === 'Inventory' || modal === 'Finance') && entryFields(modal)}
           {modal === 'Employees' && <><Field label="Full name"><input className={field} name="name" required maxLength={80} /></Field><Field label="Role"><input className={field} name="role" required maxLength={50} /></Field>{dateField('Start date')}</>}
           {modal === 'Profile' && <><Field label="Display name"><input className={field} name="name" defaultValue={profile.name} required maxLength={60} /></Field><Field label="Email"><input className={field} name="email" type="email" defaultValue={profile.email} required /></Field></>}
