@@ -177,6 +177,7 @@ export default function App() {
   const [modal, setModal] = useState<Modal | null>(null)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [entryError, setEntryError] = useState('')
   const [selectedProduct, setSelectedProduct] = useState('')
   const dialog = useRef<HTMLDialogElement>(null)
   const trigger = useRef<HTMLElement | null>(null)
@@ -202,7 +203,7 @@ export default function App() {
   const inWeek = (date: string) => date >= weekStart && date <= today
   const visible = <T extends { date: string }>(rows: T[]) => rows.filter(r => !weeklyOnly || inWeek(r.date)).sort((a, b) => b.date.localeCompare(a.date))
   const initials = profile.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]?.toUpperCase()).join('')
-  const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMessage('') }
+  const navigate = (next: Page) => { setPage(next); setWeeklyOnly(false); setMessage(''); setEntryError('') }
   function createDemoAccount(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const fields = event.currentTarget.elements
@@ -226,35 +227,45 @@ export default function App() {
     setError(''); setModal(next); setSelectedProduct(products.find(p => p.quantity > 0)?.id ?? '')
   }
   const close = () => dialog.current?.close()
-  const notify = (text: string) => { setMessage(text); close() }
-  const saleProduct = products.find(p => p.id === selectedProduct)
-  function submit(event: FormEvent<HTMLFormElement>) {
+  const availableProducts = products.filter(p => p.quantity > 0)
+  const saleProduct = availableProducts.find(p => p.id === selectedProduct) ?? availableProducts[0]
+  function submit(event: FormEvent<HTMLFormElement>, inlineSection?: Section) {
     event.preventDefault()
+    const section = inlineSection ?? modal
+    const showError = inlineSection ? setEntryError : setError
+    const notify = (message: string) => {
+      showError('')
+      setMessage(message)
+      if (inlineSection) {
+        event.currentTarget.reset()
+        if (weeklyOnly && !inWeek(date)) setWeeklyOnly(false)
+      } else close()
+    }
     const data = new FormData(event.currentTarget)
     const text = (key: string) => String(data.get(key) ?? '').trim()
     const num = (key: string) => Number(data.get(key))
     const id = Date.now().toString(36).slice(-6).toUpperCase()
     const date = text('date')
-    if (modal === 'Sales') {
+    if (section === 'Sales') {
       const quantity = num('quantity')
-      if (!saleProduct || quantity < 1 || quantity > saleProduct.quantity) { setError('The sale quantity exceeds available stock.'); return }
+      if (!saleProduct || quantity < 1 || quantity > saleProduct.quantity) { showError('The sale quantity exceeds available stock.'); return }
       setSales(prev => [{ id: `S-${id}`, date, product: saleProduct.name, quantity, amount: Math.round(saleProduct.price * quantity * 100) / 100 }, ...prev])
       setProducts(prev => prev.map(p => p.id === saleProduct.id ? { ...p, quantity: p.quantity - quantity } : p))
       notify('Sale recorded and inventory updated.')
-    } else if (modal === 'Inventory') {
-      if (!text('name') || !text('category')) { setError('Enter a product name and category.'); return }
+    } else if (section === 'Inventory') {
+      if (!text('name') || !text('category')) { showError('Enter a product name and category.'); return }
       setProducts(prev => [{ id: `P-${id}`, date, name: text('name'), category: text('category'), quantity: num('quantity'), minimum: num('minimum'), price: num('price') }, ...prev])
       notify('Product added to inventory.')
-    } else if (modal === 'Finance') {
-      if (!text('name')) { setError('Enter an entry description.'); return }
+    } else if (section === 'Finance') {
+      if (!text('name')) { showError('Enter an entry description.'); return }
       setEntries(prev => [{ id: `F-${id}`, date, name: text('name'), type: text('type'), amount: num('amount') }, ...prev])
       notify('Finance entry added.')
-    } else if (modal === 'Employees') {
-      if (!text('name') || !text('role')) { setError('Enter an employee name and role.'); return }
+    } else if (section === 'Employees') {
+      if (!text('name') || !text('role')) { showError('Enter an employee name and role.'); return }
       setEmployees(prev => [{ id: `E-${id}`, date, name: text('name'), role: text('role') }, ...prev])
       notify('Employee added.')
-    } else if (modal === 'Profile') {
-      if (!text('name')) { setError('Enter a display name.'); return }
+    } else if (section === 'Profile') {
+      if (!text('name')) { showError('Enter a display name.'); return }
       setProfile({ name: text('name'), email: text('email') })
       notify('Profile updated for this session.')
     }
@@ -262,6 +273,27 @@ export default function App() {
   const salesTable = (records: Sale[], overview = false) => <RecordTable headers={['Sale ID', 'Product', 'Date', 'Quantity', 'Amount', 'Status']} rows={records.map(s => [s.id, s.product, displayDate(s.date), s.quantity, fmtMoney(s.amount), <Badge>Completed</Badge>])} title={overview ? 'Recent sales' : 'Sales transactions'} subtitle={overview ? 'The latest transactions from your store.' : 'Completed sales and transaction details.'} action={overview ? <button className={link} onClick={() => navigate('Sales')}>View all sales <Icon name="arrow" size={16} /></button> : undefined} />
   const current = pages.find(item => item.name === page)!
   const dateField = (label = 'Date') => <Field label={label}><input className={field} type="date" name="date" required defaultValue={today} /></Field>
+  const entryFields = (section: Exclude<Section, 'Employees'>) => {
+    if (section === 'Sales') return <>
+      <Field label="Product"><select className={`${field} min-w-0`} required value={saleProduct?.id ?? ''} onChange={e => setSelectedProduct(e.target.value)}>{availableProducts.length ? availableProducts.map(p => <option key={p.id} value={p.id}>{p.name} ({p.quantity} in stock)</option>) : <option value="">No products in stock</option>}</select></Field>
+      <Field label={saleProduct ? `Quantity · ${fmtMoney(saleProduct.price)} each` : 'Quantity'}><input className={field} name="quantity" type="number" min="1" max={saleProduct?.quantity} step="1" defaultValue="1" required /></Field>
+      {dateField()}
+    </>
+    if (section === 'Inventory') return <>
+      <Field label="Product name"><input className={field} name="name" required maxLength={80} /></Field>
+      <Field label="Category"><input className={field} name="category" required maxLength={50} /></Field>
+      <Field label="Stock quantity"><input className={field} name="quantity" type="number" min="0" step="1" required /></Field>
+      <Field label="Reorder level"><input className={field} name="minimum" type="number" min="0" step="1" required /></Field>
+      <Field label="Unit price ($)"><input className={field} name="price" type="number" min="0.01" step=".01" required /></Field>
+      {dateField('Date added')}
+    </>
+    return <>
+      <Field label="Description"><input className={field} name="name" required maxLength={80} /></Field>
+      <Field label="Type"><select className={field} name="type"><option>Income</option><option>Expense</option></select></Field>
+      <Field label="Amount ($)"><input className={field} name="amount" type="number" min="0.01" step=".01" required /></Field>
+      {dateField()}
+    </>
+  }
 
   return <div data-theme={theme} className="min-h-screen bg-canvas font-sans text-ink">
     {signedOut ? <main className="grid min-h-screen place-items-center bg-[radial-gradient(ellipse_at_top,#8059d523,transparent_65%)] p-5">
@@ -310,7 +342,7 @@ export default function App() {
       </nav>
       <main ref={workspace} tabIndex={-1} aria-label="Store workspace" className="lg:ml-[226px]">
         <div className="mx-auto max-w-[1510px] px-4 pt-6 pb-10 sm:px-6 lg:px-8">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">{page !== 'Overview' && <div><h1 className="text-[32px] leading-[1.15] font-bold tracking-[-.043em]">{page}</h1><p className="mt-1.5 text-sm text-muted sm:text-[15px]">{current.description}</p></div>}<div className="flex flex-wrap items-center gap-2.5">{page === 'Overview' ? <span className={secondary}><Icon name="calendar" size={17} />{dateAgo().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span> : <button className={secondary} aria-pressed={weeklyOnly} onClick={() => setWeeklyOnly(!weeklyOnly)}><Icon name="calendar" size={17} />{weeklyOnly ? 'Last 7 days' : 'All dates'}<Icon name="down" size={14} /></button>}{page === 'Overview' ? <button className={primary} onClick={() => open('Sales')}><Icon name="plus" size={18} />New sale</button> : page !== 'Employees' && <button className={`${panel} inline-flex min-h-11 items-center gap-2 rounded-xl px-2.5 py-1.5 pr-3.5 text-sm font-semibold text-brand hover:bg-soft`} onClick={() => open(page)}><span className={`grid size-8 place-items-center rounded-lg ${colors[0]}`}><Icon name="plus" size={17} /></span>{actions[page]}</button>}</div></div>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">{page !== 'Overview' && <div><h1 className="text-[32px] leading-[1.15] font-bold tracking-[-.043em]">{page}</h1><p className="mt-1.5 text-sm text-muted sm:text-[15px]">{current.description}</p></div>}<div className="flex flex-wrap items-center gap-2.5">{page === 'Overview' ? <span className={secondary}><Icon name="calendar" size={17} />{dateAgo().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span> : <button className={secondary} aria-pressed={weeklyOnly} onClick={() => setWeeklyOnly(!weeklyOnly)}><Icon name="calendar" size={17} />{weeklyOnly ? 'Last 7 days' : 'All dates'}<Icon name="down" size={14} /></button>}{page === 'Overview' && <button className={primary} onClick={() => open('Sales')}><Icon name="plus" size={18} />New sale</button>}</div></div>
           {message && <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-line bg-surface px-4 text-sm font-semibold text-brand"><span className="flex items-center gap-2"><Icon name="check" size={17} />{message}</span><button className="grid size-11 place-items-center rounded-lg hover:bg-soft" aria-label="Dismiss message" onClick={() => setMessage('')}><Icon name="close" size={17} /></button></div>}
           {page === 'Overview' ? <div className="grid gap-5">
             <section className="relative isolate flex min-h-[142px] items-center overflow-hidden rounded-[18px] bg-linear-to-r from-[#482a98] via-[#653ac3] to-[#7344ce] px-5 py-5 text-white shadow-[0_4px_14px_#4e2ca826] sm:px-7">
@@ -332,12 +364,20 @@ export default function App() {
             </div>
             {salesTable(visible(sales).slice(0, 4), true)}
           </div> : <div className="grid gap-5">
-            {page === 'Sales' && <><Chart sales={sales} days={days} setDays={setDays} />{salesTable(visible(sales))}</>}
-            {page === 'Inventory' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Products" value={String(products.length)} note="In your catalog" icon="inventory" tone={0} /><Metric title="Low stock items" value={String(low.length)} note="At or below the reorder level" icon="alert" tone={2} /></div><RecordTable title="Inventory records" subtitle="Current stock, pricing and reorder levels." headers={['Product ID', 'Product', 'Category', 'Added', 'Stock', 'Reorder level', 'Unit price', 'Status']} rows={visible(products).map(p => [p.id, p.name, p.category, displayDate(p.date), p.quantity, p.minimum, fmtMoney(p.price), <Badge warning={p.quantity <= p.minimum}>{p.quantity <= p.minimum ? 'Low stock' : 'In stock'}</Badge>])} /></>}
+            {page !== 'Employees' && <section className={`${panel} p-5 sm:px-[22px]`} aria-labelledby="entry-heading">
+              <h2 id="entry-heading" className="text-lg font-bold tracking-[-.02em]">{actions[page]}</h2>
+              <form key={page} onSubmit={event => submit(event, page)} className="mt-4 grid gap-4">
+                <div className={`grid gap-3 sm:grid-cols-2 ${page === 'Finance' ? 'xl:grid-cols-4' : 'xl:grid-cols-3'}`}>{entryFields(page)}</div>
+                {entryError && <p role="alert" className="text-sm font-semibold text-brand">{entryError}</p>}
+                <button type="submit" className={`${primary} justify-self-start disabled:cursor-not-allowed disabled:opacity-60`} disabled={page === 'Sales' && !saleProduct}>{page === 'Sales' ? 'Record sale' : page === 'Inventory' ? 'Save product' : 'Save entry'}</button>
+              </form>
+            </section>}
+            {page === 'Sales' && <>{salesTable(visible(sales))}<Chart sales={sales} days={days} setDays={setDays} /></>}
+            {page === 'Inventory' && <><RecordTable title="Inventory records" subtitle="Current stock, pricing and reorder levels." headers={['Product ID', 'Product', 'Category', 'Added', 'Stock', 'Reorder level', 'Unit price', 'Status']} rows={visible(products).map(p => [p.id, p.name, p.category, displayDate(p.date), p.quantity, p.minimum, fmtMoney(p.price), <Badge warning={p.quantity <= p.minimum}>{p.quantity <= p.minimum ? 'Low stock' : 'In stock'}</Badge>])} /><div className="grid gap-4 sm:grid-cols-2"><Metric title="Products" value={String(products.length)} note="In your catalog" icon="inventory" tone={0} /><Metric title="Low stock items" value={String(low.length)} note="At or below the reorder level" icon="alert" tone={2} /></div></>}
             {page === 'Finance' && (() => {
               const income = visible(entries).filter(e => e.type === 'Income').reduce((a, e) => a + e.amount, 0) + sum(visible(sales))
               const expenses = visible(entries).filter(e => e.type === 'Expense').reduce((a, e) => a + e.amount, 0)
-              return <><div className="grid gap-4 sm:grid-cols-3"><Metric title="Income" value={fmtMoney(income)} note="Includes sales revenue" icon="trend" tone={1} /><Metric title="Expenses" value={fmtMoney(expenses)} note="Recorded expenses" icon="receipt" tone={2} /><Metric title="Net balance" value={fmtMoney(income - expenses)} note="Income minus expenses" icon="finance" tone={0} /></div><RecordTable title="Finance ledger" subtitle="Sales and manually recorded income and expenses." headers={['Entry ID', 'Description', 'Type', 'Date', 'Amount']} rows={visible([...entries, ...sales.map(s => ({ ...s, name: `Sale · ${s.product}`, type: 'Income' }))]).map(e => [e.id, e.name, <Badge warning={e.type === 'Expense'}>{e.type}</Badge>, displayDate(e.date), `${e.type === 'Expense' ? '−' : '+'}${fmtMoney(e.amount)}`])} /></>
+              return <><RecordTable title="Finance ledger" subtitle="Sales and manually recorded income and expenses." headers={['Entry ID', 'Description', 'Type', 'Date', 'Amount']} rows={visible([...entries, ...sales.map(s => ({ ...s, name: `Sale · ${s.product}`, type: 'Income' }))]).map(e => [e.id, e.name, <Badge warning={e.type === 'Expense'}>{e.type}</Badge>, displayDate(e.date), `${e.type === 'Expense' ? '−' : '+'}${fmtMoney(e.amount)}`])} /><div className="grid gap-4 sm:grid-cols-3"><Metric title="Income" value={fmtMoney(income)} note="Includes sales revenue" icon="trend" tone={1} /><Metric title="Expenses" value={fmtMoney(expenses)} note="Recorded expenses" icon="receipt" tone={2} /><Metric title="Net balance" value={fmtMoney(income - expenses)} note="Income minus expenses" icon="finance" tone={0} /></div></>
             })()}
             {page === 'Employees' && <><div className="grid gap-4 sm:grid-cols-2"><Metric title="Team members" value={String(employees.length)} note="Total employees" icon="employees" tone={0} /><Metric title="New hires" value={String(employees.filter(e => inWeek(e.date)).length)} note="Joined in the last 7 days" icon="calendar" tone={1} /></div><RecordTable title="Employee directory" subtitle="Team members, roles and start dates." headers={['Employee ID', 'Name', 'Role', 'Start date']} rows={visible(employees).map(e => [e.id, e.name, e.role, displayDate(e.date)])} /></>}
             {page === 'Employees' && <div><button className={primary} onClick={() => open(page)}><Icon name="plus" size={18} />{actions[page]}</button></div>}
@@ -350,10 +390,8 @@ export default function App() {
         {modal === 'Settings' ? <div className="grid gap-2"><p className="mb-1 text-sm text-muted">Preferences apply to this demo session.</p><button type="button" onClick={toggleTheme} aria-label="Dark theme" aria-pressed={dark} className={`${secondary} justify-start`}><Icon name="sun" size={18} />Theme<span className="ml-auto text-muted">{dark ? 'Dark' : 'Light'}</span></button>{([['Password', 'Password', 'lock'], ['Logout', 'Log out', 'exit']] as const).map(([target, label, icon]) => <button key={target} onClick={() => open(target)} className={`${secondary} justify-start`}><Icon name={icon} size={18} />{label}<span className="ml-auto"><Icon name="chevron" size={15} /></span></button>)}</div>
         : modal === 'Password' ? <div className="grid gap-4"><p className="text-sm text-muted">There is no account or password in this demo. Password changes require a connected sign-in system.</p><button className={secondary} onClick={() => open('Settings')}>Back to settings</button></div>
         : modal === 'Logout' ? <div className="grid gap-4"><p className="text-sm text-muted">You’ll leave the demo workspace. Your changes are available until you reload or close this page.</p><div className="flex justify-end gap-2"><button className={secondary} onClick={() => open('Settings')}>Cancel</button><button className={primary} onClick={() => { setSignedOut(true); close() }}>Log out</button></div></div>
-        : <form key={modal} onSubmit={submit} className="grid gap-3">
-          {modal === 'Sales' && <><Field label="Product"><select className={field} required value={selectedProduct} onChange={e => setSelectedProduct(e.target.value)}>{products.some(p => p.quantity > 0) ? products.filter(p => p.quantity > 0).map(p => <option key={p.id} value={p.id}>{p.name} ({p.quantity} in stock)</option>) : <option value="">No products in stock</option>}</select></Field><Field label={saleProduct ? `Quantity · ${fmtMoney(saleProduct.price)} each` : 'Quantity'}><input className={field} name="quantity" type="number" min="1" max={saleProduct?.quantity} step="1" defaultValue="1" required /></Field>{dateField()}</>}
-          {modal === 'Inventory' && <><Field label="Product name"><input className={field} name="name" required maxLength={80} /></Field><Field label="Category"><input className={field} name="category" required maxLength={50} /></Field><div className="grid grid-cols-2 gap-3"><Field label="Stock quantity"><input className={field} name="quantity" type="number" min="0" step="1" required /></Field><Field label="Reorder level"><input className={field} name="minimum" type="number" min="0" step="1" required /></Field></div><Field label="Unit price ($)"><input className={field} name="price" type="number" min="0.01" step=".01" required /></Field>{dateField('Date added')}</>}
-          {modal === 'Finance' && <><Field label="Description"><input className={field} name="name" required maxLength={80} /></Field><Field label="Type"><select className={field} name="type"><option>Income</option><option>Expense</option></select></Field><Field label="Amount ($)"><input className={field} name="amount" type="number" min="0.01" step=".01" required /></Field>{dateField()}</>}
+        : <form key={modal} onSubmit={event => submit(event)} className="grid gap-3">
+          {(modal === 'Sales' || modal === 'Inventory' || modal === 'Finance') && entryFields(modal)}
           {modal === 'Employees' && <><Field label="Full name"><input className={field} name="name" required maxLength={80} /></Field><Field label="Role"><input className={field} name="role" required maxLength={50} /></Field>{dateField('Start date')}</>}
           {modal === 'Profile' && <><Field label="Display name"><input className={field} name="name" defaultValue={profile.name} required maxLength={60} /></Field><Field label="Email"><input className={field} name="email" type="email" defaultValue={profile.email} required /></Field></>}
           {error && <p role="alert" className="text-sm font-semibold text-brand">{error}</p>}
